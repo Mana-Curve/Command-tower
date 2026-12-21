@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Command Tower</title>
+  <meta name="description" content="A private browser table for playing Magic: The Gathering Commander with friends.">
+  <meta name="theme-color" content="#0b0914">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://cards.scryfall.io">
+  <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/cinzel.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div id="app"><div class="boot">Opening the tower…</div></div>
+  <div id="overlays"></div>
+  <div id="preview" class="preview" hidden></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="conn" class="conn" hidden>Reconnecting…</div>
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

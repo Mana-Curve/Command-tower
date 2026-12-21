@@ -1,0 +1,9 @@
+# One-click setup for Render (https://render.com): New → Blueprint → pick this repository.
+services:
+  - type: web
+    name: command-tower
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
