@@ -45,7 +45,9 @@ export const net = {
 };
 
 export function connect() {
-  const socket = io({ auth: { clientId: store.clientId, name: store.name || 'Planeswalker' }, transports: ['websocket', 'polling'] });
+  // Start with long-polling and upgrade to WebSocket when the network allows it, so players
+  // behind networks that block WebSockets can still join.
+  const socket = io({ auth: { clientId: store.clientId, name: store.name || 'Planeswalker' }, transports: ['polling', 'websocket'] });
   net.socket = socket;
   const conn = document.getElementById('conn');
   let connectedBefore = false;
