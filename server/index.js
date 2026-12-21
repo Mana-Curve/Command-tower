@@ -102,7 +102,14 @@ if (cards.MOCK) {
 }
 
 const pub = path.join(__dirname, '..', 'public');
-app.use(express.static(pub, { maxAge: '1h', index: 'index.html' }));
+// Code and pages are rechecked on every visit (cheap, thanks to ETags) so updates reach everyone at once;
+// fonts never change, so browsers keep them for a month.
+app.use(express.static(pub, {
+  index: 'index.html',
+  setHeaders(res, file) {
+    res.setHeader('Cache-Control', file.endsWith('.woff2') ? 'public, max-age=2592000, immutable' : 'no-cache');
+  },
+}));
 app.get(['/t/:code', '/decks', '/decks/*'], (req, res) => res.sendFile(path.join(pub, 'index.html')));
 
 // ---------- realtime ----------
