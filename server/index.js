@@ -102,15 +102,26 @@ if (cards.MOCK) {
 }
 
 const pub = path.join(__dirname, '..', 'public');
-// Code and pages are rechecked on every visit (cheap, thanks to ETags) so updates reach everyone at once;
-// fonts never change, so browsers keep them for a month.
+// Every deploy gets its own version stamp. The page loads its code from /v/<stamp>/..., so a new deploy
+// reaches every browser at once, while unchanged code can be cached for good.
+const fs = require('fs');
+const BUILD = (process.env.RENDER_GIT_COMMIT || '').slice(0, 10) || crypto.createHash('sha1').update(String(Date.now())).digest('hex').slice(0, 10);
+const indexHtml = fs
+  .readFileSync(path.join(pub, 'index.html'), 'utf8')
+  .replace('href="/css/app.css"', `href="/v/${BUILD}/css/app.css"`)
+  .replace('src="/js/main.js"', `src="/v/${BUILD}/js/main.js"`);
+const sendIndex = (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(indexHtml);
+app.get(['/', '/index.html', '/t/:code', '/decks', '/decks/*'], sendIndex);
+app.use('/v/:build', (req, res, next) => {
+  if (req.params.build !== BUILD) return res.redirect(302, req.originalUrl.replace(/^\/v\/[^/]+/, `/v/${BUILD}`));
+  next();
+}, express.static(pub, { index: false, maxAge: '365d', immutable: true }));
 app.use(express.static(pub, {
-  index: 'index.html',
+  index: false,
   setHeaders(res, file) {
     res.setHeader('Cache-Control', file.endsWith('.woff2') ? 'public, max-age=2592000, immutable' : 'no-cache');
   },
 }));
-app.get(['/t/:code', '/decks', '/decks/*'], (req, res) => res.sendFile(path.join(pub, 'index.html')));
 
 // ---------- realtime ----------
 const pidFor = (clientId) => 'p' + crypto.createHash('sha256').update('ct:' + clientId).digest('hex').slice(0, 12);
