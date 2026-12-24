@@ -669,7 +669,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 /* narrow opponent panels (5–6 players): shorter zone labels so the footer stays on one line */
 .opp { container-type: inline-size; }
 .zchip .zs { display: none; }
-@container (max-width: 340px) {
+@container (max-width: 400px) {
   .pf { gap: 4px; padding: 2px 6px 5px; flex-wrap: nowrap; }
   .pf .zchip { padding: 2px 7px; }
   .pf .zchip .zl { display: none; }
@@ -686,3 +686,22 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 /* touch screens: no long-press callouts, no pull-to-refresh or double-tap zoom on the table */
 .game { -webkit-touch-callout: none; touch-action: manipulation; }
 body[data-page=table] { overscroll-behavior: none; }
+
+/* ---------- crowded late-game boards on computers ---------- */
+/* badges stay upright and apart on tapped cards: counters on the left, power/toughness bottom right */
+.board .card.tapped .pt { rotate: -90deg; right: 1px; top: 19px; bottom: auto; transform-origin: 100% 0; translate: -100% 0; }
+.board .card:has(> .pt) .badges { top: 30%; }
+.board .card.tapped:has(> .pt) .badges { top: 72%; left: 34%; }
+.board .badge { padding: 2px 5px; }
+.pile .lbl { left: 0; right: 0; text-align: center; letter-spacing: .8px; }
+/* see-through blur behind panels costs a lot of drawing time and sits on a flat background here */
+.game > .bar, .game > .feed, .game .bottom, .game .zchip, .game .btn { backdrop-filter: none; }
+/* laptop-height screens: a slimmer dock leaves more room for the battlefields */
+@media (min-width: 981px) and (max-height: 830px) and (min-height: 561px) {
+  .game { --bottom-h: 150px; grid-template-rows: 48px minmax(0, 1fr); }
+  .play { gap: 6px; padding: 6px; }
+  .bottom { padding: 6px; }
+  .me-panel { padding: 6px 10px; gap: 4px; }
+  .lifebox .life { font-size: 34px; }
+  .cmdzone .card, .pile .card, .pile .empty-slot { width: 54px !important; height: 75px !important; }
+}

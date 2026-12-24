@@ -223,7 +223,7 @@ export function renderTable(root, { go }) {
     }
     const t = `translate(${ox.toFixed(1)}px, ${oy.toFixed(1)}px) scale(${s.toFixed(4)})`;
     if (board.style.transform !== t) board.style.transform = t;
-    board.style.setProperty('--inv', Math.min(2.4, Math.max(1, 0.85 / s)).toFixed(3));
+    board.style.setProperty('--inv', Math.min(1.75, Math.max(1, 0.72 / s)).toFixed(3));
     boardScale.set(wrap, s);
   }
   const ro = new ResizeObserver((entries) => {
