@@ -48,8 +48,16 @@ export function deckListHtml(deck) {
   if ((deck.commanders || []).length) {
     out += `<div class="grp"><h4>Commander</h4>${deck.commanders.map((c) => `<div class="ln"><span class="q">1</span><span class="cn" data-ref="${esc(c.id)}">${esc(c.name)}</span></div>`).join('')}</div>`;
   }
-  for (const [g, rows] of groups) {
-    if (!rows.length) continue;
+  for (const [g, list] of groups) {
+    if (!list.length) continue;
+    // the same card in several printings (16 Plains + 16 Plains) reads as one line
+    const byName = new Map();
+    for (const r of list) {
+      const k = r.card.name;
+      if (byName.has(k)) byName.get(k).qty += r.qty;
+      else byName.set(k, { ...r });
+    }
+    const rows = [...byName.values()];
     rows.sort((a, b) => (a.card.cmc || 0) - (b.card.cmc || 0) || a.card.name.localeCompare(b.card.name));
     out += `<div class="grp"><h4>${g} (${rows.reduce((n, r) => n + r.qty, 0)})</h4>${rows.map((r) => `<div class="ln"><span class="q">${r.qty}</span><span class="cn" data-ref="${esc(r.card.id)}">${esc(r.card.name)}</span></div>`).join('')}</div>`;
   }
@@ -62,7 +70,9 @@ export function deckListHtml(deck) {
 export function deckText(deck) {
   const lines = [];
   if ((deck.commanders || []).length) lines.push('Commander', ...deck.commanders.map((c) => `1 ${c.name}`), '', 'Deck');
-  for (const r of deck.cards || []) lines.push(`${r.qty} ${r.card.name}`);
+  const merged = new Map();
+  for (const r of deck.cards || []) merged.set(r.card.name, (merged.get(r.card.name) || 0) + r.qty);
+  for (const [name, qty] of merged) lines.push(`${qty} ${name}`);
   return lines.join('\n');
 }
 

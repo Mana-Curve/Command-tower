@@ -7,3 +7,7 @@ services:
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /api/health
+    envVars:
+      # seals the table snapshots that bring games back after a restart (any long random value)
+      - key: TABLE_SECRET
+        generateValue: true

@@ -27,6 +27,7 @@ function show(name) {
   hidePreview();
   view = name;
   document.body.dataset.page = name;
+  document.title = name === 'decks' ? 'Your decks · Command Tower' : 'Command Tower';
   const ctx = { go, header };
   if (name === 'lobby') cleanup = renderLobby(app, ctx);
   else if (name === 'decks') cleanup = renderDecks(app, ctx);

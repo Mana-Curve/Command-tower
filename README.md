@@ -17,12 +17,18 @@ A private website for playing Magic: The Gathering **Commander** with your frien
   - The command zone tracks commander tax automatically. When your commander dies or is exiled, the site asks whether to move it back to the command zone.
   - Life, poison, commander damage per opposing commander (21 is flagged as lethal), energy, experience and rad, plus monarch and initiative.
   - London mulligans, with the free first mulligan in multiplayer games.
-  - Turns and phases. Your permanents can untap and you can draw automatically when your turn starts. There are also dice, coin flips and random player picks.
+  - **Pointing arrows.** Press A over a card (or pick "Point at…" from its menu), then click any card or player: everyone sees an arrow in your colour and the log records it. During combat, pointing your creatures at a player declares an attack.
+  - **Attaching.** "Attach to…" tucks an Aura or Equipment behind a creature; it moves with the creature and drops off when the creature leaves the battlefield.
+  - Turns and phases. Your permanents can untap and you can draw automatically when your turn starts. If someone leaves mid-turn, anyone can skip their turn. There are also dice, coin flips and random player picks, which pop up for everyone.
+  - **Game over and rematch.** When everyone else has conceded, the winner is announced, and the host can start a rematch with the same decks in one click.
   - Reveal cards from your hand to everyone or to one player, or play with your hand revealed.
   - Hidden information is enforced by the server, so nobody can see your hand or library order.
 - **Playmats from your commanders.** Each player's battlefield shows their commander's art (or green felt, if you prefer — it's in Settings).
 - **Text chat and game log** in one panel. Hover a card name in the log to see the card.
-- **Reconnects.** If you refresh or lose your connection, you get your seat back with everything intact.
+- **Reconnects.** If you refresh or lose your connection, you get your seat back with everything intact. Close the tab by accident and the lobby offers a **Back to the table** button.
+- **Games survive restarts.** Every few seconds each player's browser receives a sealed copy of the table. If the server restarts mid-game (an update, or the free host waking up), the first player back hands it in and the table returns exactly as it was. The copy is encrypted, so nobody can peek at hands or libraries through it.
+- **Turn alerts.** A soft chime and the tab title tell you when it's your turn (the chime can be turned off in Settings), and the Chat button shows unread messages.
+- **Phones.** On a phone held sideways, opponents shrink to slim strips so your battlefield gets the room; tap a strip to see that player's board. Invite links show a preview with the table's name when you paste them into a chat, and the site can be added to your home screen.
 
 ## Put it online (free, about 10 minutes)
 
@@ -48,7 +54,7 @@ Open your link, type your name at the top, and click **Start table**. Then click
 ### Good to know about free hosting
 
 - **Sleeping.** A free Render site goes to sleep after 15 minutes with nobody connected. The first visit after that takes about a minute to wake it up. A game in progress keeps it awake.
-- **Games are kept in the server's memory.** If the site restarts (for example, when you upload a change), any game in progress ends.
+- **Restarts.** Games live in the server's memory, but players' browsers hold a sealed copy, so a restart (for example, when you push a change) brings each table straight back. The copies are sealed with a key from the `TABLE_SECRET` environment variable, or Render's service id if that isn't set. `/api/health` shows `"restore": "survives restarts"` when this is working.
 - **Decks are stored in each player's browser,** so a restart never loses them. Import your decks on the device you'll play on.
 - **Paid plan.** For an always-on site with no wake-up wait, Render's paid plan works with no code changes.
 
@@ -64,7 +70,7 @@ npm start
 Then open http://localhost:3000. Friends on the same Wi-Fi can join at `http://<your computer's local IP>:3000`.
 
 - `npm run dev` starts the site with made-up placeholder cards, so it works without internet access.
-- `npm test` runs the automated tests for the server.
+- `npm test` runs the automated tests for the server, including a real restart in the middle of a game.
 
 ## Mana Curve connection
 
@@ -78,7 +84,10 @@ Command Tower reads decks from Mana Curve's Supabase project. The address and pu
 | Move cards | Drag them to any zone. Shift-drop on your library puts cards on the bottom. Alt-drop on the battlefield plays them face down |
 | Select several | Drag across empty battlefield, or Shift-click |
 | Play a card or cast your commander | Double-click it |
-| Card and zone menus | Right-click (long-press on touch screens) |
+| Card and zone menus | Right-click (tap or long-press on touch screens) |
+| Point at a card or player | A, then click the target (Esc cancels) |
+| Attach an Aura or Equipment | Right-click it → Attach to…, then click the creature |
+| Add or remove a +1/+1 counter | + / − |
 | Draw / untap all / shuffle / end turn | D / U / S / E |
 | Tap, flip or copy the card under the mouse | T / F / C |
 | Send the card under the mouse to graveyard, exile or hand | G / X / H |
@@ -96,6 +105,7 @@ The name "Command Tower" appears in `public/index.html` (the page title), `publi
 - `server/game.js` — tables, seats and the game itself. Every action is checked on the server, and each player gets their own view with hidden cards removed
 - `server/decks.js` — decklist parsing, Moxfield and Archidekt links, and precons from MTGJSON
 - `server/cards.js` — Scryfall lookups with a polite request queue and a cache
+- `server/snapshots.js` — sealing and opening the table snapshots that bring games back after a restart
 - `public/` — the website: plain JavaScript modules with no build step
 
 ## Credits

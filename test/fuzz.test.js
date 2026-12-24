@@ -3,7 +3,7 @@
 const { spawn } = require('child_process');
 const path = require('path');
 const { io } = require('socket.io-client');
-const PORT = 3998;
+const PORT = 3996;
 const URL = `http://localhost:${PORT}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -30,7 +30,7 @@ function client(name) {
   await cs[0].call('room:start');
   await wait(200);
   const zones = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command'];
-  const types = ['move', 'move', 'move', 'tap', 'flip', 'transform', 'counter', 'note', 'clone', 'draw', 'shuffle', 'mill', 'peek', 'libraryOrder', 'revealTop', 'reveal', 'handReveal', 'life', 'poison', 'cmdDmg', 'pcounter', 'tax', 'monarch', 'giveControl', 'passTurn', 'phase', 'mulligan', 'keep', 'bottom', 'dice', 'randomPlayer', 'pos', 'moveTop', 'untapAll', 'token', 'bogus'];
+  const types = ['move', 'move', 'move', 'tap', 'flip', 'transform', 'counter', 'note', 'clone', 'draw', 'shuffle', 'mill', 'peek', 'libraryOrder', 'revealTop', 'reveal', 'handReveal', 'life', 'poison', 'cmdDmg', 'pcounter', 'tax', 'monarch', 'giveControl', 'passTurn', 'phase', 'mulligan', 'keep', 'bottom', 'dice', 'randomPlayer', 'pos', 'moveTop', 'untapAll', 'token', 'attach', 'attach', 'detach', 'point', 'bogus'];
   let errs = 0;
   for (let i = 0; i < 3000; i++) {
     const c = pick(cs);
@@ -44,7 +44,12 @@ function client(name) {
     const ids = [pick(all), Math.random() < 0.2 ? pick(otherCards) : pick(all), 'nonsense'].filter(Boolean).slice(0, 1 + Math.floor(Math.random() * 2));
     const t = pick(types);
     const a = { type: t, ids, to: pick(zones), n: Math.floor(Math.random() * 5), delta: pick([-3, -1, 1, 2]), kind: pick(['+1/+1', '-1/-1', 'energy', 'loyalty']), pid: pick([other, me, null]), pos: pick(['top', 'bottom']), xy: Math.random() < 0.5 ? { [ids[0]]: [Math.random() * 1400 - 100, Math.random() * 600 - 50] } : [Math.random() * 1200, Math.random() * 480], source: `${other}:${pick(Object.keys(st.game.players[other] ? [] : []).concat(['x']))}`, value: Math.random() < 0.5, sides: pick([2, 6, 20, 7]), phase: pick(['main1', 'combat', 'nope']), text: 'hi', ref: 'mock-x', custom: Math.random() < 0.5 ? { name: 'T', pt: '1/1' } : undefined };
-    if (t === 'pos') a.xy = { [ids[0]]: [10, 10] };
+    if (t === 'pos') a.xy = { [ids[0]]: [Math.round(Math.random() * 1100), Math.round(Math.random() * 360)] };
+    if (t === 'attach') a.to = pick(mine.battlefield.map((x) => x.id).concat(['nope']));
+    if (t === 'point') {
+      a.from = ids;
+      a.to = Math.random() < 0.5 ? { card: pick(otherCards.concat(['nope'])) } : { pid: other };
+    }
     const res = await c.call('act', a);
     if (res && res.error === 'That didn’t work. Try again.') errs++;
   }
@@ -60,6 +65,11 @@ function client(name) {
     const total = owned + onBf;
     console.log(`player ${pid}: ${total} cards`);
     if (total !== 100) ok = false;
+  }
+  // attachments always point at a card on the same battlefield
+  for (const pid of st.game.order) {
+    const bf = st.game.players[pid].zones.battlefield;
+    for (const c of bf) if (c.att && !bf.some((h) => h.id === c.att)) ok = false;
   }
   for (const c of cs) c.disconnect();
   srv.kill();

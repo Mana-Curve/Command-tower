@@ -2,12 +2,14 @@
 // every action a player can take, and the shared chat + game log.
 
 const crypto = require('crypto');
+const snapshots = require('./snapshots');
 
 const BOARD = { W: 1200, H: 480, CW: 80, CH: 112 };
 const SEATS = ['W', 'U', 'B', 'R', 'G', 'C'];
 const ZONES = ['library', 'hand', 'battlefield', 'graveyard', 'exile', 'command'];
 const PHASES = ['untap', 'upkeep', 'draw', 'main1', 'combat', 'main2', 'end'];
 const PLAYER_COUNTERS = ['energy', 'experience', 'rad', 'tickets'];
+const ATTACH_STEP = 22; // how far an attached card peeks out above its host
 const FEED_MAX = 400;
 
 const uid = (n = 9) => crypto.randomBytes(n).toString('base64url').slice(0, n);
@@ -99,9 +101,11 @@ function sanitizeDeck(d) {
 
 // =====================================================================
 class Room {
-  constructor(manager, opts) {
+  constructor(manager, opts, id) {
     this.manager = manager;
-    this.id = roomCode(manager.rooms);
+    this.id = id || roomCode(manager.rooms);
+    this.gamesPlayed = 0;
+    this.dirty = true; // changed since the last snapshot
     this.name = str(opts.name, 40) || 'Commander table';
     this.maxPlayers = clamp(int(opts.maxPlayers, 4), 1, 6);
     this.startingLife = clamp(int(opts.startingLife, 40), 1, 999);
@@ -204,6 +208,7 @@ class Room {
     entry.id = uid(8);
     entry.t = Date.now();
     this.feed.push(entry);
+    this.dirty = true;
     if (this.feed.length > FEED_MAX) this.feed.splice(0, this.feed.length - FEED_MAX);
     for (const s of this.sockets) {
       if (!entry.visibleTo || entry.visibleTo.includes(s.data.pid)) s.emit('feed', [entry]);
@@ -228,6 +233,7 @@ class Room {
   // ---------- broadcasting ----------
   changed() {
     this.lastActive = Date.now();
+    this.dirty = true;
     if (this._timer) return;
     this._timer = setTimeout(() => {
       this._timer = null;
@@ -290,18 +296,121 @@ class Room {
     this.game = new Game(this, players);
     this.catalogVersion++;
     players.forEach((p) => (p.ready = false));
-    this.system(`Game started. ${this.members.get(this.game.active).name} goes first.`);
+    this.system(`Game ${++this.gamesPlayed > 1 ? this.gamesPlayed + ' ' : ''}started. ${this.members.get(this.game.active).name} goes first.`);
     this.changed();
   }
 
-  endGame(byPid) {
+  endGame(byPid, { quiet = false } = {}) {
     if (byPid !== this.hostId) return 'Only the host can end the game.';
     if (!this.game) return;
     this.game = null;
     // drop players who left during the game
     for (const m of [...this.members.values()]) if (!m.connected) this.members.delete(m.id);
-    this.system('The game ended. Pick decks and start another when you’re ready.');
+    if (!quiet) this.system('The game ended. Pick decks and start another when you’re ready.');
     this.changed();
+  }
+
+  // Same players, same decks, fresh shuffle.
+  rematch(byPid) {
+    if (byPid !== this.hostId) return 'Only the host can start a rematch.';
+    if (this.game) this.endGame(byPid, { quiet: true });
+    return this.start(byPid);
+  }
+
+  // A seat whose player has been away for a while: hand the host role to someone who is here.
+  ensureHost() {
+    const h = this.members.get(this.hostId);
+    if (h && h.connected) return;
+    const here = [...this.members.values()].filter((m) => m.connected);
+    const next = here.find((m) => m.role === 'player') || here[0];
+    if (next && next.id !== this.hostId) {
+      this.hostId = next.id;
+      this.system(`${next.name} is now the host`);
+      this.changed();
+    }
+  }
+
+  // After a disconnect: free a pre-game seat, or keep a seat in a running game and pass the host role on.
+  scheduleDrop(pid, ms = 60e3) {
+    const m = this.members.get(pid);
+    if (!m) return;
+    clearTimeout(m._dropTimer);
+    m._dropTimer = setTimeout(() => {
+      if (m.connected || this.members.get(pid) !== m) return;
+      if (!this.game || !this.game.ps[pid]) {
+        this.leave(pid);
+      } else {
+        this.system(`${m.name} disconnected (their seat is kept)`);
+      }
+      this.ensureHost();
+      this.changed();
+    }, ms);
+    if (m._dropTimer.unref) m._dropTimer.unref();
+  }
+
+  // ---------- snapshots: a running table, so it can come back after a server restart ----------
+  toSnapshot() {
+    const dict = {};
+    const ref = (c) => {
+      if (c && c.id) dict[c.id] = c;
+      return c && c.id;
+    };
+    const members = [...this.members.values()].map((m) => ({
+      id: m.id,
+      name: m.name,
+      role: m.role,
+      seat: m.seat,
+      ready: m.ready,
+      deck: m.deck
+        ? { name: m.deck.name, count: m.deck.count, commanders: m.deck.commanders.map(ref), cards: m.deck.cards.map((r) => ({ qty: r.qty, id: ref(r.card) })), tokens: m.deck.tokens.map(ref) }
+        : null,
+    }));
+    let game = null;
+    if (this.game) {
+      for (const c of Object.values(this.game.catalog)) ref(c);
+      game = this.game.toJSON();
+    }
+    return {
+      v: 1,
+      t: Date.now(),
+      id: this.id,
+      name: this.name,
+      maxPlayers: this.maxPlayers,
+      startingLife: this.startingLife,
+      listed: this.listed,
+      hostId: this.hostId,
+      createdAt: this.createdAt,
+      gamesPlayed: this.gamesPlayed,
+      members,
+      dict,
+      game,
+      feed: this.feed.slice(-150),
+    };
+  }
+
+  static fromSnapshot(manager, s) {
+    const room = new Room(manager, { name: s.name, maxPlayers: s.maxPlayers, startingLife: s.startingLife, listed: s.listed, hostId: s.hostId }, s.id);
+    room.createdAt = s.createdAt || Date.now();
+    room.gamesPlayed = s.gamesPlayed || 0;
+    const dict = s.dict || {};
+    const card = (id) => (dict[id] ? sanitizeCard(dict[id]) : null);
+    for (const m of s.members || []) {
+      let deck = null;
+      if (m.deck) {
+        deck = {
+          name: str(m.deck.name, 80) || 'Deck',
+          count: int(m.deck.count),
+          commanders: (m.deck.commanders || []).map(card).filter(Boolean),
+          cards: (m.deck.cards || []).map((r) => ({ qty: clamp(int(r.qty, 1), 1, 99), card: card(r.id) })).filter((r) => r.card),
+          tokens: (m.deck.tokens || []).map(card).filter(Boolean),
+        };
+      }
+      room.members.set(m.id, { id: m.id, name: str(m.name, 24) || 'Planeswalker', role: m.role === 'player' ? 'player' : 'spectator', seat: Number.isInteger(m.seat) ? m.seat : null, deck, ready: !!m.ready, connected: false, joinedAt: Date.now() });
+    }
+    room.feed = Array.isArray(s.feed) ? s.feed.slice(-150) : [];
+    if (s.game) room.game = Game.fromJSON(room, s.game, dict);
+    room.catalogVersion = 1;
+    return room;
   }
 }
 
@@ -322,7 +431,52 @@ class Game {
     this.startedAt = Date.now();
     this.first = this.order[crypto.randomInt(this.order.length)];
     this.active = this.first;
+    this.winner = null;
     for (const p of players) this.setupPlayer(p);
+  }
+
+  toJSON() {
+    return {
+      order: this.order,
+      cards: [...this.cards.values()],
+      zones: this.zones,
+      ps: this.ps,
+      catalog: Object.keys(this.catalog),
+      round: this.round,
+      turns: this.turns,
+      phase: this.phase,
+      monarch: this.monarch,
+      initiative: this.initiative,
+      startedAt: this.startedAt,
+      first: this.first,
+      active: this.active,
+      winner: this.winner,
+    };
+  }
+
+  static fromJSON(room, j, dict) {
+    const g = Object.create(Game.prototype);
+    g.room = room;
+    g.order = j.order.map(String);
+    g.cards = new Map(j.cards.map((c) => [c.id, c]));
+    g.zones = j.zones;
+    g.ps = j.ps;
+    g.catalog = {};
+    for (const id of j.catalog || []) {
+      const c = dict[id] && sanitizeCard(dict[id]);
+      if (c) g.catalog[id] = c;
+    }
+    for (const k of ['round', 'turns', 'phase', 'monarch', 'initiative', 'startedAt', 'first', 'active', 'winner']) g[k] = j[k] ?? null;
+    g.round = int(g.round, 1) || 1;
+    g.turns = int(g.turns, 0);
+    if (!PHASES.includes(g.phase)) g.phase = 'main1';
+    if (!g.order.includes(g.active)) g.active = g.order[0];
+    // sanity: every id in a zone must be a known card
+    for (const pid of g.order) {
+      if (!g.zones[pid] || !g.ps[pid]) throw new Error('Snapshot is missing a player.');
+      for (const z of ZONES) g.zones[pid][z] = (g.zones[pid][z] || []).filter((id) => g.cards.has(id));
+    }
+    return g;
   }
 
   addToCatalog(card) {
@@ -386,6 +540,7 @@ class Game {
       v.y = c.y;
       if (c.tapped) v.tapped = true;
       if (c.owner !== c.ctrl) v.owner = c.owner;
+      if (c.att) v.att = c.att;
     }
     if (c.faceDown) v.faceDown = true;
     if (c.back) v.back = true;
@@ -431,6 +586,7 @@ class Game {
       monarch: this.monarch,
       initiative: this.initiative,
       startedAt: this.startedAt,
+      winner: this.winner,
       catalogVersion: this.room.catalogVersion,
       players,
     };
@@ -477,11 +633,56 @@ class Game {
     return [clamp(40 + (n % 12) * 22, 0, W - CW), clamp(bands[0] + (n % 5) * 12, 0, H - CH)];
   }
 
+  // ---------- attachments (Auras, Equipment): they sit just behind their host and move with it ----------
+  attachmentsOf(host) {
+    if (!host || host.zone !== 'battlefield') return [];
+    return this.zones[host.ctrl].battlefield.map((id) => this.cards.get(id)).filter((c) => c && c.att === host.id);
+  }
+
+  layoutAttachments(host) {
+    const arr = this.zones[host.ctrl].battlefield;
+    const list = this.attachmentsOf(host);
+    for (const c of list) arr.splice(arr.indexOf(c.id), 1);
+    arr.splice(arr.indexOf(host.id), 0, ...list.map((c) => c.id));
+    const n = list.length;
+    list.forEach((c, i) => {
+      const k = n - i; // the last one sits closest to the host
+      const up = host.y - ATTACH_STEP * k;
+      c.x = host.x;
+      c.y = up >= 0 ? up : clamp(host.y + ATTACH_STEP * k, 0, BOARD.H - BOARD.CH);
+    });
+  }
+
+  // bring a card (and whatever is attached to it) to the front
+  raise(c) {
+    const arr = this.zones[c.ctrl].battlefield;
+    const group = this.attachmentsOf(c).map((o) => o.id);
+    for (const id of [...group, c.id]) {
+      const i = arr.indexOf(id);
+      if (i >= 0) arr.splice(i, 1);
+    }
+    arr.push(...group, c.id);
+  }
+
+  checkWinner() {
+    if (this.winner || this.order.length < 2) return;
+    const left = this.order.filter((x) => !this.ps[x].conceded);
+    if (left.length === 1) {
+      this.winner = left[0];
+      this.room.system(`${this.name(left[0])} wins the game!`);
+    }
+  }
+
   // Move one card. Returns the card (with possibly a new id) or null if it ceased to exist.
   moveOne(actor, c, to, opts = {}) {
     const from = c.zone;
     const fromPid = from === 'battlefield' ? c.ctrl : c.owner;
     const wasPublic = this.publicRef(c);
+    if (from === 'battlefield') {
+      // whatever was attached to this card stays where it is; this card lets go of its host
+      for (const o of this.attachmentsOf(c)) delete o.att;
+      delete c.att;
+    }
     this.removeFromZone(c);
     if (from === 'battlefield' && to !== 'battlefield') {
       c.tapped = false;
@@ -673,14 +874,95 @@ class Game {
   a_pos(actor, a) {
     const xy = a.xy && typeof a.xy === 'object' ? a.xy : {};
     const cs = this.own(actor, Object.keys(xy), { zones: ['battlefield'] });
+    const moving = new Set(cs.map((c) => c.id));
     for (const c of cs) {
       const [x, y] = xy[c.id] || [];
-      c.x = clamp(int(x), 0, BOARD.W - BOARD.CW);
-      c.y = clamp(int(y), 0, BOARD.H - BOARD.CH);
-      const arr = this.zones[c.ctrl].battlefield;
-      arr.splice(arr.indexOf(c.id), 1);
-      arr.push(c.id);
+      const nx = clamp(int(x), 0, BOARD.W - BOARD.CW);
+      const ny = clamp(int(y), 0, BOARD.H - BOARD.CH);
+      // attachments that weren't moved along with their host follow it
+      for (const o of this.attachmentsOf(c)) {
+        if (moving.has(o.id)) continue;
+        o.x = clamp(o.x + nx - c.x, 0, BOARD.W - BOARD.CW);
+        o.y = clamp(o.y + ny - c.y, 0, BOARD.H - BOARD.CH);
+      }
+      c.x = nx;
+      c.y = ny;
+      // dragging an attached card away from its host detaches it
+      if (c.att && !moving.has(c.att)) delete c.att;
     }
+    for (const c of cs) if (!c.att) this.raise(c);
+  }
+
+  a_attach(actor, a) {
+    const host = this.own(actor, [a.to], { zones: ['battlefield'] })[0];
+    if (!host) return 'Attach it to a card you control.';
+    const cs = this.own(actor, a.ids, { zones: ['battlefield'] }).filter((c) => c.id !== host.id);
+    if (!cs.length) return 'Pick a different card to attach to.';
+    // one level only: if the host was attached to something, it lets go
+    if (host.att && cs.some((c) => c.id === host.att)) delete host.att;
+    for (const c of cs) {
+      for (const o of this.attachmentsOf(c)) o.att = host.id;
+      c.att = host.id;
+    }
+    if (host.att) {
+      const outer = this.cards.get(host.att);
+      delete host.att;
+      if (outer) this.layoutAttachments(outer);
+    }
+    this.layoutAttachments(host);
+    const label = (c) => (c.faceDown ? 'a face-down card' : '%c');
+    const refs = [...cs.filter((c) => !c.faceDown).map((c) => c.ref), ...(host.faceDown ? [] : [host.ref])];
+    this.room.log(actor, `attached ${cs.map(label).join(', ')} to ${label(host)}`, { refs });
+  }
+
+  a_detach(actor, a) {
+    const cs = this.own(actor, a.ids, { zones: ['battlefield'] }).filter((c) => c.att);
+    if (!cs.length) return;
+    for (const c of cs) {
+      const host = this.cards.get(c.att);
+      delete c.att;
+      c.x = clamp(c.x + Math.round(BOARD.CW * 0.7), 0, BOARD.W - BOARD.CW);
+      if (host) {
+        c.y = host.y;
+        this.layoutAttachments(host);
+      }
+      this.raise(c);
+    }
+    const pub = cs.filter((c) => !c.faceDown);
+    this.room.log(actor, `unattached ${pub.length ? pub.map(() => '%c').join(', ') : 'a card'}`, { refs: pub.map((c) => c.ref) });
+  }
+
+  // Point at something: a card on any battlefield or a player. Purely a signal: arrows for everyone, a line in the log.
+  a_point(actor, a) {
+    const from = this.own(actor, Array.isArray(a.from) ? a.from : [], { zones: ['battlefield'] }).slice(0, 12);
+    const t = a.to && typeof a.to === 'object' ? a.to : {};
+    let target;
+    let what;
+    const targetRefs = [];
+    const pids = [];
+    if (t.card) {
+      const c = this.cards.get(String(t.card));
+      if (!c || c.zone !== 'battlefield') return 'That card isn’t on the battlefield anymore.';
+      if (from.some((f) => f.id === c.id)) return;
+      target = { card: c.id };
+      what = c.faceDown ? 'a face-down card' : '%c';
+      if (!c.faceDown) targetRefs.push(c.ref);
+      if (c.ctrl !== actor) {
+        what += ' (%p)';
+        pids.push(c.ctrl);
+      }
+    } else if (this.isPlayer(t.pid)) {
+      target = { pid: t.pid };
+      what = t.pid === actor ? 'themselves' : '%p';
+      if (t.pid !== actor) pids.push(t.pid);
+    } else return 'Pick a target.';
+    for (const s of this.room.sockets) s.emit('arrows', { by: actor, from: from.map((c) => c.id), to: target });
+    const many = from.length > 3;
+    const src = many ? `${from.length} cards` : from.map((c) => (c.faceDown ? 'a face-down card' : '%c')).join(', ');
+    const srcRefs = many ? [] : from.filter((c) => !c.faceDown).map((c) => c.ref);
+    const attacking = this.phase === 'combat' && this.active === actor && target.pid && target.pid !== actor && from.length;
+    const msg = attacking ? `is attacking ${what} with ${src}` : from.length ? `pointed ${src} at ${what}` : `is targeting ${what}`;
+    this.room.log(actor, msg, { refs: [...srcRefs, ...targetRefs], pids, point: true });
   }
 
   a_tap(actor, a) {
@@ -725,7 +1007,8 @@ class Game {
   a_counter(actor, a) {
     const kind = str(a.kind, 18) || '+1/+1';
     const delta = clamp(int(a.delta, 1), -99, 99);
-    const cs = this.own(actor, a.ids, { zones: ['battlefield', 'exile', 'graveyard', 'command'] });
+    const cs = this.own(actor, a.ids, { zones: ['battlefield', 'exile', 'graveyard', 'command'] }).filter((c) => delta > 0 || c.counters[kind]);
+    if (!cs.length) return;
     for (const c of cs) {
       const next = (c.counters[kind] || 0) + delta;
       if (next <= 0) delete c.counters[kind];
@@ -959,7 +1242,8 @@ class Game {
   }
 
   a_passTurn(actor) {
-    if (actor !== this.active && actor !== this.room.hostId) return 'It’s not your turn.';
+    const activeAway = this.room.members.get(this.active)?.connected === false;
+    if (actor !== this.active && actor !== this.room.hostId && !activeAway) return 'It’s not your turn.';
     const next = this.nextPlayer(this.active);
     const order = this.order.filter((p) => !this.ps[p].conceded);
     if (order.indexOf(next) <= order.indexOf(this.active)) this.round++;
@@ -1021,8 +1305,7 @@ class Game {
     p.conceded = true;
     this.room.log(actor, 'conceded');
     if (this.active === actor) this.beginTurn(this.nextPlayer(actor));
-    const left = this.order.filter((x) => !this.ps[x].conceded);
-    if (left.length === 1 && this.order.length > 1) this.room.system(`${this.name(left[0])} is the last one standing.`);
+    this.checkWinner();
   }
 
   a_dice(actor, a) {
@@ -1047,6 +1330,7 @@ class Manager {
     this.rooms = new Map();
     this._lobbyTimer = null;
     setInterval(() => this.sweep(), 5 * 60e3).unref();
+    setInterval(() => this.flushSnapshots(), 5e3).unref();
   }
   create(opts) {
     const room = new Room(this, opts);
@@ -1076,6 +1360,43 @@ class Manager {
       if (r.connectedCount() === 0 && now - r.lastActive > 45 * 60e3) this.rooms.delete(id);
     }
     this.lobbyChanged();
+  }
+
+  // Hand everyone at a table a sealed copy of it. Runs every few seconds for tables that changed
+  // (at most every 12s each), and for every table right before the server shuts down.
+  flushSnapshots(force = false) {
+    const now = Date.now();
+    for (const r of this.rooms.values()) {
+      if (!r.sockets.size || !r.members.size) continue;
+      if (!force && (!r.dirty || now - (r.lastSnap || 0) < 12e3)) continue;
+      r.dirty = false;
+      r.lastSnap = now;
+      let data;
+      try {
+        data = snapshots.seal(r.toSnapshot());
+      } catch (e) {
+        console.error('[snapshot]', r.id, e);
+        continue;
+      }
+      for (const s of r.sockets) s.emit('snap', { code: r.id, t: now, data });
+    }
+  }
+
+  // Rebuild a table from a snapshot a player handed back. Returns the room (existing or restored).
+  restore(data) {
+    const snap = snapshots.open(data); // throws if it was altered or sealed under another key
+    if (!snap || snap.v !== 1 || !/^[A-Z0-9]{5}$/.test(snap.id)) throw new Error('That snapshot isn’t readable.');
+    if (Date.now() - snap.t > 36 * 3600e3) throw new Error('That table is too old to bring back.');
+    const existing = this.rooms.get(snap.id);
+    if (existing) return existing;
+    const room = Room.fromSnapshot(this, snap);
+    this.rooms.set(room.id, room);
+    room.restoredAt = Date.now();
+    room.system('The server restarted. This table was brought back exactly as it was.');
+    for (const m of room.members.values()) room.scheduleDrop(m.id, 3 * 60e3);
+    room.lastSnap = 0;
+    this.lobbyChanged();
+    return room;
   }
 }
 

@@ -9,14 +9,21 @@ const { Server } = require('socket.io');
 const cards = require('./cards');
 const decks = require('./decks');
 const { Manager, sanitizeDeck } = require('./game');
+const snapshots = require('./snapshots');
+
+// Never let one bad message take every table down with it.
+process.on('uncaughtException', (e) => console.error('[uncaught]', e));
+process.on('unhandledRejection', (e) => console.error('[unhandled]', e));
 
 const PORT = process.env.PORT || 3000;
+const BUILD = (process.env.RENDER_GIT_COMMIT || '').slice(0, 10) || crypto.createHash('sha1').update(String(Date.now())).digest('hex').slice(0, 10);
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 2e6, pingInterval: 20000, pingTimeout: 25000 });
 const manager = new Manager(io);
 
 app.disable('x-powered-by');
+app.set('trust proxy', true);
 app.use(express.json({ limit: '1mb' }));
 
 // ---------- tiny per-IP rate limit for the card/deck API ----------
@@ -65,7 +72,7 @@ app.get('/api/showcase', limited, wrap(async () => {
   }
   return showcase;
 }));
-app.get('/api/health', (req, res) => res.json({ ok: true, rooms: manager.rooms.size, mock: cards.MOCK }));
+app.get('/api/health', (req, res) => res.json({ ok: true, rooms: manager.rooms.size, mock: cards.MOCK, build: BUILD, restore: snapshots.stable ? 'survives restarts' : 'this run only' }));
 
 // Mana Curve (your deck-builder app) shares its Supabase project so players can import their saved decks.
 // The publishable key is meant to be public; row-level security keeps each person's decks private.
@@ -105,12 +112,25 @@ const pub = path.join(__dirname, '..', 'public');
 // Every deploy gets its own version stamp. The page loads its code from /v/<stamp>/..., so a new deploy
 // reaches every browser at once, while unchanged code can be cached for good.
 const fs = require('fs');
-const BUILD = (process.env.RENDER_GIT_COMMIT || '').slice(0, 10) || crypto.createHash('sha1').update(String(Date.now())).digest('hex').slice(0, 10);
 const indexHtml = fs
   .readFileSync(path.join(pub, 'index.html'), 'utf8')
   .replace('href="/css/app.css"', `href="/v/${BUILD}/css/app.css"`)
   .replace('src="/js/main.js"', `src="/v/${BUILD}/js/main.js"`);
-const sendIndex = (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(indexHtml);
+const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const sendIndex = (req, res) => {
+  let page = indexHtml.replace(/__ORIGIN__/g, `${req.protocol}://${req.get('host')}`);
+  // invite links get a preview that names the table
+  const room = req.params.code && manager.get(req.params.code);
+  if (room) {
+    const title = `Join ${room.name} · Command Tower`;
+    const desc = `${room.summary().players} of ${room.maxPlayers} seats taken${room.game ? ' · game in progress' : ''}. Pick a deck and sit down — no sign-up needed.`;
+    page = page
+      .replace(/<title>[^<]*<\/title>/, `<title>${escHtml(title)}</title>`)
+      .replace(/(property="og:title" content=")[^"]*/, `$1${escHtml(title)}`)
+      .replace(/(property="og:description" content=")[^"]*/, `$1${escHtml(desc)}`);
+  }
+  res.set('Cache-Control', 'no-cache').type('html').send(page);
+};
 app.get(['/', '/index.html', '/t/:code', '/decks', '/decks/*'], sendIndex);
 app.use('/v/:build', (req, res, next) => {
   if (req.params.build !== BUILD) return res.redirect(302, req.originalUrl.replace(/^\/v\/[^/]+/, `/v/${BUILD}`));
@@ -126,6 +146,7 @@ app.use(express.static(pub, {
 // ---------- realtime ----------
 const pidFor = (clientId) => 'p' + crypto.createHash('sha256').update('ct:' + clientId).digest('hex').slice(0, 12);
 const cleanName = (n) => String(n || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24);
+let closing = false;
 
 io.on('connection', (socket) => {
   const clientId = String(socket.handshake.auth?.clientId || '');
@@ -137,11 +158,22 @@ io.on('connection', (socket) => {
   socket.data.name = cleanName(socket.handshake.auth?.name) || 'Planeswalker';
   socket.data.room = null;
   socket.join('lobby');
-  socket.emit('hello', { pid: socket.data.pid });
+  socket.emit('hello', { pid: socket.data.pid, build: BUILD });
   socket.emit('rooms', manager.list());
 
   const ack = (cb, payload) => typeof cb === 'function' && cb(payload);
   const current = () => (socket.data.room ? manager.get(socket.data.room) : null);
+  // every handler runs inside a guard: a bug answers that one request with an error instead of crashing
+  const on = (event, fn) =>
+    socket.on(event, (...args) => {
+      const cb = typeof args[args.length - 1] === 'function' ? args[args.length - 1] : null;
+      try {
+        fn(...args);
+      } catch (e) {
+        console.error(`[${event}]`, e);
+        ack(cb, { error: 'That didn’t work. Try again.' });
+      }
+    });
 
   function leaveCurrent() {
     const room = current();
@@ -154,7 +186,29 @@ io.on('connection', (socket) => {
     room.changed();
   }
 
-  socket.on('name', (name, cb) => {
+  function enter(room, spectate) {
+    if (socket.data.room && socket.data.room !== room.id) leaveCurrent();
+    socket.leave('lobby');
+    socket.data.room = room.id;
+    socket.data.catalogVersion = -1;
+    room.sockets.add(socket);
+    const m = room.join(socket.data.pid, socket.data.name, !!spectate);
+    if (!m.connected) {
+      m.connected = true;
+      // a quick page reload, or everyone returning after a restart, isn't news
+      const blip = Date.now() - (m.leftAt || 0) < 10e3;
+      const afterRestart = room.restoredAt && Date.now() - room.restoredAt < 120e3;
+      if (!blip && !afterRestart) room.system(`${m.name} is back`);
+    }
+    clearTimeout(m._dropTimer);
+    socket.emit('feed:reset', room.feedFor(socket.data.pid));
+    room.changed();
+    room.sendState(socket);
+    room.dirty = true;
+    room.lastSnap = 0; // a newcomer gets a snapshot on the next pass
+  }
+
+  on('name', (name, cb) => {
     socket.data.name = cleanName(name) || socket.data.name;
     const room = current();
     if (room && room.members.has(socket.data.pid)) {
@@ -164,40 +218,39 @@ io.on('connection', (socket) => {
     ack(cb, { ok: true });
   });
 
-  socket.on('rooms:list', (cb) => ack(cb, manager.list()));
+  on('rooms:list', (cb) => ack(cb, manager.list()));
 
-  socket.on('room:create', (opts = {}, cb) => {
-    const room = manager.create({ ...opts, hostId: socket.data.pid });
+  on('room:create', (opts = {}, cb) => {
+    const room = manager.create({ ...(opts && typeof opts === 'object' ? opts : {}), hostId: socket.data.pid });
     ack(cb, { code: room.id });
   });
 
-  socket.on('room:join', ({ code, spectate } = {}, cb) => {
+  on('room:join', ({ code, spectate } = {}, cb) => {
     const room = manager.get(code);
-    if (!room) return ack(cb, { error: 'That table doesn’t exist anymore. Check the code or start a new one.' });
-    if (socket.data.room && socket.data.room !== room.id) leaveCurrent();
-    socket.leave('lobby');
-    socket.data.room = room.id;
-    socket.data.catalogVersion = -1;
-    room.sockets.add(socket);
-    const m = room.join(socket.data.pid, socket.data.name, !!spectate);
-    if (!m.connected) {
-      m.connected = true;
-      room.system(`${m.name} is back`);
-    }
-    clearTimeout(m._dropTimer);
-    socket.emit('feed:reset', room.feedFor(socket.data.pid));
-    room.changed();
-    room.sendState(socket);
+    if (!room) return ack(cb, { error: 'That table doesn’t exist anymore. Check the code or start a new one.', gone: true });
+    enter(room, spectate);
     ack(cb, { ok: true, code: room.id });
   });
 
-  socket.on('room:leave', (cb) => {
+  // A player hands back the sealed snapshot of a table the server lost in a restart.
+  on('room:restore', ({ data } = {}, cb) => {
+    if (typeof data !== 'string' || data.length > 1.8e6) return ack(cb, { error: 'That table can’t be brought back.' });
+    try {
+      const room = manager.restore(data);
+      ack(cb, { ok: true, code: room.id });
+    } catch (e) {
+      console.warn('[restore]', e.message);
+      ack(cb, { error: 'That table can’t be brought back.' });
+    }
+  });
+
+  on('room:leave', (cb) => {
     leaveCurrent();
     socket.emit('rooms', manager.list());
     ack(cb, { ok: true });
   });
 
-  socket.on('room:deck', (deck, cb) => {
+  on('room:deck', (deck, cb) => {
     const room = current();
     const m = room && room.members.get(socket.data.pid);
     if (!m) return ack(cb, { error: 'Join a table first.' });
@@ -211,7 +264,7 @@ io.on('connection', (socket) => {
     ack(cb, { ok: true });
   });
 
-  socket.on('room:ready', (ready, cb) => {
+  on('room:ready', (ready, cb) => {
     const room = current();
     const m = room && room.members.get(socket.data.pid);
     if (!m) return ack(cb, { error: 'Join a table first.' });
@@ -220,7 +273,7 @@ io.on('connection', (socket) => {
     ack(cb, { ok: true });
   });
 
-  socket.on('room:role', (role, cb) => {
+  on('room:role', (role, cb) => {
     const room = current();
     if (!room) return ack(cb, { error: 'Join a table first.' });
     const err = room.setRole(socket.data.pid, role === 'player' ? 'player' : 'spectator');
@@ -228,18 +281,22 @@ io.on('connection', (socket) => {
     ack(cb, err ? { error: err } : { ok: true });
   });
 
-  socket.on('room:settings', (opts = {}, cb) => {
+  on('room:settings', (opts = {}, cb) => {
     const room = current();
     if (!room || room.hostId !== socket.data.pid) return ack(cb, { error: 'Only the host can change table settings.' });
-    if (opts.name) room.name = String(opts.name).slice(0, 40);
-    if (opts.maxPlayers) room.maxPlayers = Math.max(1, Math.min(6, parseInt(opts.maxPlayers, 10) || 4));
+    if (!opts || typeof opts !== 'object') return ack(cb, { error: 'Bad settings.' });
+    if (opts.name) room.name = cleanName(opts.name).slice(0, 40) || room.name;
+    if (opts.maxPlayers) {
+      const seated = [...room.members.values()].filter((m) => m.role === 'player').length;
+      room.maxPlayers = Math.max(1, seated, Math.min(6, parseInt(opts.maxPlayers, 10) || 4));
+    }
     if (opts.startingLife) room.startingLife = Math.max(1, Math.min(999, parseInt(opts.startingLife, 10) || 40));
     if (typeof opts.listed === 'boolean') room.listed = opts.listed;
     room.changed();
     ack(cb, { ok: true });
   });
 
-  socket.on('room:kick', (pid, cb) => {
+  on('room:kick', (pid, cb) => {
     const room = current();
     if (!room || room.hostId !== socket.data.pid) return ack(cb, { error: 'Only the host can do that.' });
     const m = room.members.get(pid);
@@ -258,43 +315,46 @@ io.on('connection', (socket) => {
       }
     }
     room.system(`${m.name} was removed by the host`);
+    if (room.game) room.game.checkWinner();
     room.changed();
     ack(cb, { ok: true });
   });
 
-  socket.on('room:start', (cb) => {
+  on('room:start', (cb) => {
     const room = current();
     if (!room) return ack(cb, { error: 'Join a table first.' });
     const err = room.start(socket.data.pid);
     ack(cb, err ? { error: err } : { ok: true });
   });
 
-  socket.on('room:end', (cb) => {
+  on('room:rematch', (cb) => {
+    const room = current();
+    if (!room) return ack(cb, { error: 'Join a table first.' });
+    const err = room.rematch(socket.data.pid);
+    ack(cb, err ? { error: err } : { ok: true });
+  });
+
+  on('room:end', (cb) => {
     const room = current();
     if (!room) return ack(cb, { error: 'Join a table first.' });
     const err = room.endGame(socket.data.pid);
     ack(cb, err ? { error: err } : { ok: true });
   });
 
-  socket.on('chat', (text, cb) => {
+  on('chat', (text, cb) => {
     const room = current();
     if (!room) return ack(cb, { error: 'Join a table first.' });
     room.chat(socket.data.pid, text);
     ack(cb, { ok: true });
   });
 
-  socket.on('act', (a, cb) => {
+  on('act', (a, cb) => {
     const room = current();
     if (!room || !room.game) return ack(cb, { error: 'No game is running.' });
     if (!a || typeof a !== 'object' || typeof a.type !== 'string') return ack(cb, { error: 'Bad action.' });
     a._lookup = (id) => cards.cached(String(id));
-    try {
-      const err = room.game.act(socket.data.pid, a);
-      ack(cb, err ? { error: err } : { ok: true });
-    } catch (e) {
-      console.error('[act]', a.type, e);
-      ack(cb, { error: 'That didn’t work. Try again.' });
-    }
+    const err = room.game.act(socket.data.pid, a);
+    ack(cb, err ? { error: err } : { ok: true });
   });
 
   socket.on('disconnect', () => {
@@ -303,24 +363,38 @@ io.on('connection', (socket) => {
     room.sockets.delete(socket);
     const pid = socket.data.pid;
     const stillHere = [...room.sockets].some((s) => s.data.pid === pid);
-    if (stillHere) return;
+    if (stillHere || closing) return;
     const m = room.members.get(pid);
     if (!m) return;
     m.connected = false;
+    m.leftAt = Date.now();
     room.changed();
-    clearTimeout(m._dropTimer);
-    m._dropTimer = setTimeout(() => {
-      if (m.connected) return;
-      if (!room.game || !room.game.ps[pid]) {
-        room.leave(pid);
-        room.changed();
-      } else {
-        room.system(`${m.name} disconnected (their seat is kept)`);
-      }
-    }, 60e3);
+    room.scheduleDrop(pid, 60e3);
   });
 });
 
+// Render (and Ctrl+C) stop the server with SIGTERM: hand everyone a fresh snapshot of their table first,
+// so it can be rebuilt the moment the new server is up.
+function shutdown(sig) {
+  if (closing) return;
+  closing = true;
+  console.log(`${sig}: saving tables and shutting down`);
+  try {
+    manager.flushSnapshots(true);
+  } catch (e) {
+    console.error('[shutdown]', e);
+  }
+  io.emit('server:restarting');
+  // give the last snapshots a moment to reach everyone (no one connected: stop right away)
+  setTimeout(() => process.exit(0), io.engine.clientsCount ? 1500 : 50).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+server.on('error', (e) => {
+  console.error('Could not start the server:', e.message);
+  process.exit(1);
+});
 server.listen(PORT, () => {
-  console.log(`Command Tower is running on http://localhost:${PORT}${cards.MOCK ? '  (mock card data)' : ''}`);
+  console.log(`Command Tower is running on http://localhost:${PORT}${cards.MOCK ? '  (mock card data)' : ''} · table snapshots ${snapshots.stable ? 'survive restarts' : 'last this run only (set TABLE_SECRET to keep them)'}`);
 });

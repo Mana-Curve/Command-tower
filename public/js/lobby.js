@@ -1,6 +1,6 @@
 // Lobby (open tables, start/join a table, your decks) and the pre-game room where everyone picks decks.
 
-import { $, esc, html, toast, toastErr, artOf, copyText, plural, modal, api, shortName, TOWER_SVG } from './util.js';
+import { $, esc, html, toast, toastErr, artOf, copyText, plural, modal, api, shortName, askText, TOWER_SVG } from './util.js';
 import { net } from './net.js';
 import { store } from './store.js';
 import { deckTile, openImport, openDeckView, pickDeck, identityPips } from './decks.js';
@@ -105,6 +105,7 @@ export function renderLobby(root, { go }) {
   </section>`);
   root.append(hero);
   const main = html(`<main class="wrap" style="padding-bottom:56px">
+    <div class="rejoin-slot"></div>
     <div class="label-row"><h2>Open tables</h2><span class="count tcount"></span><span class="line"></span></div>
     <section class="tables"></section>
     <div class="label-row"><h2>Your decks</h2><span class="count dcount"></span><span class="line"></span><div class="acts"><button class="btn small" data-a="precon">Browse precons</button><button class="btn small primary" data-a="import">Add a deck</button></div></div>
@@ -133,6 +134,21 @@ export function renderLobby(root, { go }) {
     showcaseCache = s;
     if (hero.isConnected) drawArts(s);
   }).catch(() => {});
+
+  // closed the tab by accident? offer the way back
+  const last = store.lastRoom;
+  if (last) {
+    const slot = main.querySelector('.rejoin-slot');
+    slot.innerHTML = `<div class="rejoin glass"><span class="dot"></span><div><b>Still playing?</b><span class="muted">You were at ${last.name ? esc(last.name) : 'table ' + esc(last.code)}.</span></div><span style="flex:1"></span><button class="btn warm" data-a="rejoin">Back to the table</button><button class="btn ghost icon" data-a="forget" aria-label="Dismiss">✕</button></div>`;
+    slot.onclick = (e) => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (a === 'rejoin') go('/t/' + last.code);
+      if (a === 'forget') {
+        store.lastRoom = null;
+        slot.innerHTML = '';
+      }
+    };
+  }
 
   const stats = hero.querySelector('.stats');
   const tables = main.querySelector('.tables');
@@ -238,8 +254,10 @@ export function renderRoom(root, { go }) {
     const host = room.members.find((m) => m.id === room.hostId);
     const bandArt = [me, host, ...players].map((m) => m && m.deck && m.deck.commanders[0] && (m.deck.commanders[0].art || m.deck.commanders[0].img)).find(Boolean);
     band.style.setProperty('--art', cssProp(bandArt));
-    head.innerHTML = `<div style="display:grid;gap:8px"><span class="pill" style="justify-self:start">${room.listed ? 'Listed in open tables' : 'Private table'} · ${room.startingLife} life</span><h1></h1></div><span class="code" title="Table code">${esc(room.id)}</span><span style="flex:1"></span><button class="btn primary" data-a="copy">Copy invite link</button><button class="btn ghost" data-a="leave">Leave table</button>`;
+    const canShare = !!navigator.share && matchMedia('(pointer: coarse)').matches;
+    head.innerHTML = `<div style="display:grid;gap:8px"><span class="pill" style="justify-self:start">${room.listed ? 'Listed in open tables' : 'Private table'} · ${room.startingLife} life</span><div class="title-row"><h1></h1>${isHost ? '<button class="btn ghost small" data-a="rename" title="Rename the table">Rename</button>' : ''}</div></div><span class="code" title="Table code">${esc(room.id)}</span><span style="flex:1"></span><button class="btn primary" data-a="copy">${canShare ? 'Share invite link' : 'Copy invite link'}</button><button class="btn ghost" data-a="leave">Leave table</button>`;
     head.querySelector('h1').textContent = room.name;
+    document.title = `${room.name} · Command Tower`;
 
     const seatsHtml = [];
     for (let i = 0; i < room.maxPlayers; i++) {
@@ -282,7 +300,20 @@ export function renderRoom(root, { go }) {
       const b = e.target.closest('[data-a]');
       if (!b) return;
       const a = b.dataset.a;
-      if (a === 'copy') (await copyText(link)) ? toast('Invite link copied') : toast(link, { ms: 12000 });
+      if (a === 'copy') {
+        if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+          try {
+            return await navigator.share({ title: room.name, text: `Join my Commander table: ${room.name}`, url: link });
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+        (await copyText(link)) ? toast('Invite link copied. Send it to your friends.') : toast(link, { ms: 12000 });
+      }
+      if (a === 'rename') {
+        const name = await askText('Rename the table', { value: room.name, label: 'Table name', max: 40 });
+        if (name && name.trim()) net.call('room:settings', { name: name.trim() });
+      }
       if (a === 'leave') go('/');
       if (a === 'deck') chooseDeck();
       if (a === 'ready') net.call('room:ready', !me.ready);

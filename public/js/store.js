@@ -15,6 +15,12 @@ const write = (k, v) => {
     localStorage.setItem(k, JSON.stringify(v));
     return true;
   } catch (e) {
+    // make room by dropping saved table snapshots (they're only a safety net), then try once more
+    try {
+      Object.keys(localStorage).filter((x) => x.startsWith('ct.snap.')).forEach((x) => localStorage.removeItem(x));
+      localStorage.setItem(k, JSON.stringify(v));
+      return true;
+    } catch {}
     toastErr('Your browser’s storage is full. Delete a few decks and try again.');
     return false;
   }
@@ -71,6 +77,20 @@ export const store = {
   },
   set lastDeck(id) {
     write('ct.lastDeck', id);
+  },
+
+  // the table you were last at, so the lobby can offer to take you back after a closed tab
+  get lastRoom() {
+    const r = read('ct.lastRoom', null);
+    return r && Date.now() - r.t < 12 * 3600e3 ? r : null;
+  },
+  set lastRoom(v) {
+    if (v) write('ct.lastRoom', v);
+    else {
+      try {
+        localStorage.removeItem('ct.lastRoom');
+      } catch {}
+    }
   },
 
   settings() {
