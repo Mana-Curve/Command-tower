@@ -204,7 +204,7 @@ async function resolveText(text, name) {
 // ---------- links ----------
 async function getJson(url) {
   const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(15000) });
-  if (!res.ok) throw new Error(`${new URL(url).hostname} answered ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(`${new URL(url).hostname} answered ${res.status}`), { status: res.status });
   return res.json();
 }
 
@@ -213,7 +213,9 @@ async function fromMoxfield(id) {
   try {
     data = await getJson(`https://api2.moxfield.com/v3/decks/all/${id}`);
   } catch (e) {
-    throw new Error('Moxfield blocked the request. In Moxfield, use Export → Copy as plain text, then paste the list here.');
+    console.warn('[moxfield]', e.message);
+    if (e.status === 404) throw new Error('Moxfield can’t find that deck. Check the link, and that the deck is public.');
+    throw new Error('Moxfield doesn’t let other sites read its links. Open the deck there, choose Export → Copy as plain text, then use “Paste a list” here.');
   }
   const boards = data.boards || {};
   const entries = [];
@@ -237,7 +239,8 @@ async function fromArchidekt(id) {
   const entries = [];
   for (const row of data.cards || []) {
     const cats = row.categories || [];
-    if (cats.length && cats.every((c) => excluded.has(c))) continue;
+    // the first category is where the card sits; Archidekt counts the sideboard separately from the deck
+    if (cats.length && (excluded.has(cats[0]) || /^(sideboard|maybeboard|companions?)$/i.test(cats[0]))) continue;
     const c = row.card || {};
     const name = (c.oracleCard && c.oracleCard.name) || c.name;
     if (!name) continue;

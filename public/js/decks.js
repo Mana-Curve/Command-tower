@@ -220,7 +220,7 @@ export function openImport({ tab = 'paste', onSaved, text = '', replace = null }
     };
   }
   function linkPane(pane) {
-    pane.innerHTML = `<form class="form"><label class="field"><span>Moxfield or Archidekt deck link (the deck must be public)</span><input class="input" type="url" placeholder="https://www.moxfield.com/decks/…" autofocus></label><div class="row"><button class="btn primary" type="submit">Import</button></div><p class="faint" style="margin:0;font-size:14px">If Moxfield refuses, open the deck there, choose Export → Copy as plain text, and use “Paste a list”.</p></form>`;
+    pane.innerHTML = `<form class="form"><label class="field"><span>Archidekt deck link (the deck must be public)</span><input class="input" type="url" placeholder="https://archidekt.com/decks/…" autofocus></label><div class="row"><button class="btn primary" type="submit">Import</button></div><p class="faint" style="margin:0;font-size:14px">Using Moxfield? It usually blocks links from other sites. Open the deck there, choose Export → Copy as plain text, and use “Paste a list”.</p></form>`;
     const form = pane.firstElementChild;
     form.onsubmit = async (e) => {
       e.preventDefault();

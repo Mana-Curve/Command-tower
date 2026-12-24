@@ -5,7 +5,7 @@ A private website for playing Magic: The Gathering **Commander** with your frien
 ## What it does
 
 - **Tables and invites.** Start a table (1–6 seats, any starting life), send the invite link or the 5-letter code, and everyone sits down. Open tables show up in the lobby, and anyone can join as a spectator.
-- **Decks.** Paste a decklist (Moxfield, Archidekt, MTGO, Arena and EDHREC exports all work), import a public Moxfield or Archidekt link, or pick **any Commander precon ever printed**. If a list doesn't mark its commander, you pick it from the deck's legends. Decks are saved in your browser, and you can edit, rename or copy them.
+- **Decks.** Paste a decklist (Moxfield, Archidekt, MTGO, Arena and EDHREC exports all work), import a public Archidekt link (Moxfield usually blocks links from other sites, so export the list there and paste it), or pick **any Commander precon ever printed**. If a list doesn't mark its commander, you pick it from the deck's legends. Decks are saved in your browser, and you can edit, rename or copy them.
 - **Mana Curve decks.** In the deck importer (or "From Mana Curve" when picking a deck at a table), sign in with your Mana Curve account and pick any deck you've saved there. Imported decks get an **Update from Mana Curve** button that pulls in the latest version. Your password goes from your browser straight to Mana Curve's sign-in service (Supabase), never to the Command Tower server, and each person only sees their own decks.
 - **Import links.** `/decks?list=<decklist>` opens the importer with that list filled in, so another app can offer a "Play in Command Tower" button.
 - **A full digital table.**

@@ -95,6 +95,16 @@ async function main() {
     ok(!a.state.game.players[A].zones.battlefield.find((c) => c.id === h2.id).att, 'host leaving the battlefield frees its attachments');
     ok((await b.act({ type: 'attach', ids: [h2.id], to: h3.id })).error, 'you cannot attach someone else’s cards');
 
+    console.log('Repeated card ids');
+    const peeked = new Promise((r) => a.once('peek', r));
+    await a.act({ type: 'peek', n: 3 });
+    const top = (await peeked).cards[1].id;
+    const libBefore = a.state.game.players[A].zones.library;
+    await a.act({ type: 'libraryOrder', ids: [top, top], pos: 'top' });
+    ok((await a.act({ type: 'shuffle' })).ok, 'shuffling still works after a request names a card twice');
+    await wait(60);
+    ok(a.state.game.players[A].zones.library === libBefore, 'naming a card twice does not duplicate it');
+
     console.log('Pointing');
     a.arrows = [];
     b.arrows = [];

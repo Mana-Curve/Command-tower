@@ -794,7 +794,7 @@ class Game {
   own(actor, ids, { zones } = {}) {
     if (!Array.isArray(ids)) ids = [ids];
     const out = [];
-    for (const id of ids.slice(0, 200)) {
+    for (const id of new Set(ids.slice(0, 200).map(String))) {
       const c = this.cards.get(String(id));
       if (!c) continue;
       const controller = c.zone === 'battlefield' ? c.ctrl : c.owner;
@@ -1127,7 +1127,7 @@ class Game {
 
   a_libraryOrder(actor, a) {
     const z = this.zones[actor];
-    const ids = (Array.isArray(a.ids) ? a.ids : []).filter((id) => z.library.includes(id));
+    const ids = [...new Set(Array.isArray(a.ids) ? a.ids : [])].filter((id) => z.library.includes(id));
     const rest = z.library.filter((id) => !ids.includes(id));
     if (a.pos === 'bottom') z.library = [...rest, ...ids];
     else z.library = [...ids, ...rest];
