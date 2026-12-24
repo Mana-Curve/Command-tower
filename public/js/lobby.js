@@ -79,6 +79,10 @@ async function playtest(go) {
   }
   const res = await net.call('room:create', { name: `${store.name}’s playtest`, maxPlayers: 1, startingLife: 40, listed: false });
   if (res.error) return toastErr(res.error);
+  // sit down with your last deck already chosen, so a playtest is one click from starting
+  try {
+    sessionStorage.setItem('ct.autoDeck', res.code);
+  } catch {}
   go('/t/' + res.code);
 }
 
@@ -279,6 +283,17 @@ export function renderRoom(root, { go }) {
           <div class="dk">${p.deck ? `${identityPips(cmd ? cmd.identity : [])} <span>${esc(p.deck.name)} · ${p.deck.count} cards</span>` : 'No deck chosen yet'}</div>
           ${mine ? `<div class="row"><button class="btn small ${p.deck ? '' : 'primary'}" data-a="deck">${p.deck ? 'Change deck' : 'Choose deck'}</button>${p.deck ? `<button class="btn small ${p.ready ? '' : 'primary'}" data-a="ready">${p.ready ? 'Not ready' : 'Ready'}</button>` : ''}<button class="btn small ghost" data-a="stand">Watch</button></div>` : isHost ? '<button class="btn small ghost" data-a="kick" data-pid="' + esc(p.id) + '">Remove</button>' : ''}
         </div></div>`);
+    }
+    let auto = null;
+    try {
+      auto = sessionStorage.getItem('ct.autoDeck');
+    } catch {}
+    if (auto === room.id) {
+      try {
+        sessionStorage.removeItem('ct.autoDeck');
+      } catch {}
+      const deck = (store.lastDeck && store.deck(store.lastDeck)) || store.decks()[0];
+      if (me && me.role === 'player' && !me.deck && deck) net.call('room:deck', deck);
     }
     const allHaveDecks = players.length > 0 && players.every((p) => p.deck);
     box.innerHTML = `
