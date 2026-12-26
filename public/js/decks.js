@@ -11,6 +11,11 @@ export function identityPips(ids) {
   return `<span class="ident">${ids.map((c) => `<span class="pip" data-c="${c}"></span>`).join('')}</span>`;
 }
 
+// a strip of the deck's color identity
+export function identityBar(ids) {
+  return `<span class="idbar">${(ids && ids.length ? ids : ['C']).map((c) => `<i data-c="${c}"></i>`).join('')}</span>`;
+}
+
 export function deckArt(deck) {
   const cmds = deck.commanders || [];
   if (cmds.length >= 2) return `<div class="art">${cmds.slice(0, 2).map((c) => `<div class="half" style="background-image:url('${esc(artOf(c))}')"></div>`).join('')}</div>`;
@@ -25,7 +30,7 @@ function sourceTag(deck) {
 
 export function deckTile(deck, { selected = false } = {}) {
   const artist = deck.commanders && deck.commanders[0] && deck.commanders[0].artist;
-  return `<button class="deck ${selected ? 'sel' : ''}" data-deck="${esc(deck.id)}" ${artist ? `title="Art by ${esc(artist)}"` : ''}>${deckArt(deck)}<div class="info"><div class="dn">${esc(deck.name)}</div><div class="dm">${identityPips(deckIdentity(deck))}<span>${deckCount(deck)} cards</span>${sourceTag(deck)}</div></div></button>`;
+  return `<button class="deck ${selected ? 'sel' : ''}" data-deck="${esc(deck.id)}" ${artist ? `title="Art by ${esc(artist)}"` : ''}><div class="pic">${deckArt(deck)}<span class="shine"></span></div>${identityBar(deckIdentity(deck))}<div class="info"><div class="dn">${esc(deck.name)}</div><div class="dm">${identityPips(deckIdentity(deck))}<span>${deckCount(deck)} cards</span>${sourceTag(deck)}</div></div></button>`;
 }
 
 const GROUPS = ['Creatures', 'Planeswalkers', 'Battles', 'Instants', 'Sorceries', 'Artifacts', 'Enchantments', 'Lands', 'Other'];

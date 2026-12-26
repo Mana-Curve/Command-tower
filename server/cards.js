@@ -153,7 +153,7 @@ function mockCard(name, opts = {}) {
     toughness: /creature/i.test(type) ? String((h >> 3) % 5 + 1) : undefined,
     cmc: (h % 4) + 2,
     colors: color,
-    identity: color,
+    identity: (/^(atraxa|the ur-dragon|muldrotha|lathril)/i.exec(clean) || [])[1] ? { atraxa: ['W', 'U', 'B', 'G'], 'the ur-dragon': ['W', 'U', 'B', 'R', 'G'], muldrotha: ['U', 'B', 'G'], lathril: ['B', 'G'] }[/^(atraxa|the ur-dragon|muldrotha|lathril)/i.exec(clean)[1].toLowerCase()] : color,
     layout: opts.token ? 'token' : 'normal',
     img: '/mock/card.svg?' + q,
     imgSmall: '/mock/card.svg?' + q,

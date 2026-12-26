@@ -3,7 +3,8 @@
 import { $, esc, html, toast, toastErr, artOf, copyText, plural, modal, api, shortName, askText, TOWER_SVG, faceHtml, ico } from './util.js';
 import { net } from './net.js';
 import { store } from './store.js';
-import { deckTile, openImport, openDeckView, pickDeck, identityPips } from './decks.js';
+import { deckTile, openImport, openDeckView, pickDeck, identityPips, identityBar } from './decks.js';
+import { embers, foil, manaColors } from './fx.js';
 import { makeFeed } from './feed.js';
 
 const SEATS = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -12,7 +13,7 @@ const cssUrl = (u) => (u ? `url('${esc(u)}')` : 'none'); // inside HTML attribut
 export const FOOT = `<footer class="site-foot"><div class="wrap"><p>Card data and images come from Scryfall. Commander precon lists come from MTGJSON. Command Tower is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. Not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p></div></footer>`;
 
 export function header(active) {
-  const el = html(`<header class="top"><a class="brand" href="/" data-link>${TOWER_SVG}<span>Command Tower</span></a><nav class="nav"><a href="/" data-link class="${active === 'lobby' ? 'on' : ''}">Tables</a><a href="/decks" data-link class="${active === 'decks' ? 'on' : ''}">Decks</a></nav><label class="me" title="Your name at the table"><span class="av"></span><input id="me-name" class="input" maxlength="24" placeholder="Your name" autocomplete="nickname" aria-label="Your name"></label></header>`);
+  const el = html(`<header class="top"><a class="brand" href="/" data-link>${TOWER_SVG}<span>Command Tower</span></a><nav class="nav"><a href="/" data-link class="${active === 'lobby' ? 'on' : ''}">Tables</a><a href="/decks" data-link class="${active === 'decks' ? 'on' : ''}">Decks</a></nav><label class="me" title="Your name at the table"><span class="av"></span><input id="me-name" class="input" maxlength="24" placeholder="Your name" autocomplete="nickname" aria-label="Your name"></label>${identityBar(['W', 'U', 'B', 'R', 'G'])}</header>`);
   const input = el.querySelector('#me-name');
   const av = el.querySelector('.av');
   const initial = () => (av.textContent = (input.value.trim()[0] || '?').toUpperCase());
@@ -94,15 +95,16 @@ export function renderLobby(root, { go }) {
   root.innerHTML = '';
   root.classList.add('site');
   root.append(header('lobby'));
-  const hero = html(`<section class="hero"><div class="wrap hero-in">
-    <div>
-      <h1>Commander night, in your browser</h1>
+  const hero = html(`<section class="hero"><div class="stage-art"><canvas></canvas></div><div class="wrap hero-in">
+    <div class="words">
+      <h1><span>Commander night, </span><span>in your browser</span></h1>
       <p class="sub">Start a table, send your friends the link, and play with real cards. Bring your own decks or pick any precon.</p>
       <div class="cta">
         <button class="btn primary big" data-a="create">Start a table</button>
         <button class="btn big" data-a="solo">Playtest solo</button>
       </div>
     </div>
+    <div class="featured"></div>
     <div class="fan"></div>
   </div></section>`);
   root.append(hero);
@@ -116,17 +118,62 @@ export function renderLobby(root, { go }) {
   root.append(main);
   root.append(html(FOOT));
 
-  // a hand of four commanders: yours first, then famous ones
+  // A hand of four commanders: yours first, then famous ones. The one in front fills the stage;
+  // point at another to bring it forward, or leave it and they take turns.
   const fan = hero.querySelector('.fan');
+  const stage = hero.querySelector('.stage-art');
+  const dust = embers(stage.querySelector('canvas'), { drift: 42 });
+  foil(fan, '.fc');
+  let hand = [];
+  let front = -1;
+  const feature = (i) => {
+    const c = hand[i];
+    if (!c || i === front) return;
+    front = i;
+    fan.querySelectorAll('.fc').forEach((f, k) => f.classList.toggle('on', k === i));
+    const layer = html(`<div class="layer" style="--art:${cssUrl(artOf(c))}"><div class="wash"></div><div class="paint"></div></div>`);
+    stage.append(layer);
+    const show = () => {
+      if (hand[front] !== c) return layer.remove();
+      requestAnimationFrame(() => requestAnimationFrame(() => layer.classList.add('on')));
+      const old = [...stage.querySelectorAll('.layer')].filter((x) => x !== layer);
+      setTimeout(() => old.forEach((x) => x.remove()), 1100);
+      hero.querySelector('.featured').innerHTML = `<b>${esc(shortName(c.name))}</b>${identityPips(c.identity)}${c.artist ? `<small>Art by ${esc(c.artist)}</small>` : ''}`;
+      dust.set(manaColors(c.identity));
+    };
+    const img = new Image();
+    img.onload = show;
+    img.onerror = () => layer.remove();
+    img.src = artOf(c);
+  };
+  let busy = false;
+  fan.onpointerover = (e) => {
+    const f = e.target.closest('.fc');
+    if (!f) return;
+    busy = true;
+    feature(+f.dataset.i);
+  };
+  fan.onpointerleave = () => (busy = false);
+  fan.addEventListener('focusin', (e) => e.target.dataset.i && feature(+e.target.dataset.i));
+  fan.onclick = (e) => {
+    const f = e.target.closest('.fc');
+    if (f) feature(+f.dataset.i);
+  };
+  const turnTaking = setInterval(() => {
+    if (!hero.isConnected) return clearInterval(turnTaking);
+    if (!busy && !document.hidden && hand.length > 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches) feature((front + 1) % hand.length);
+  }, 9000);
   const drawArts = (show) => {
     const mine = store.decks().map((d) => d.commanders[0]).filter((c) => c && artOf(c));
     const own = mine.filter((c, i, a) => a.findIndex((x) => x.name === c.name) === i).slice(0, 4);
-    const pick = [...own, ...shuffle((show || []).filter((c) => !own.some((o) => o.name === c.name)))].slice(0, 4);
+    hand = [...own, ...shuffle((show || []).filter((c) => !own.some((o) => o.name === c.name)))].slice(0, 4);
     fan.innerHTML = [0, 1, 2, 3].map((i) => {
-      const c = pick[i];
+      const c = hand[i];
       if (!c) return `<div class="fc" style="--i:${i}"><div class="card back"><div class="face"></div></div></div>`;
-      return `<div class="fc" style="--i:${i}" title="${esc(shortName(c.name))}${c.artist ? `, art by ${esc(c.artist)}` : ''}"><div class="card">${faceHtml(c)}</div></div>`;
+      return `<button class="fc" type="button" data-i="${i}" style="--i:${i}" aria-label="Show ${esc(shortName(c.name))}"><div class="card">${faceHtml(c)}<span class="shine"></span></div></button>`;
     }).join('');
+    front = -1;
+    feature(0);
   };
   drawArts(showcaseCache);
   if (!showcaseCache) api('/api/showcase').then((s) => {
@@ -210,7 +257,7 @@ export function renderRoom(root, { go }) {
   root.innerHTML = '';
   root.classList.add('site');
   root.append(header(''));
-  const band = html(`<section class="room-hero"><div class="wrap"><div class="room-head"></div></div></section>`);
+  const band = html(`<section class="room-hero"><div class="stage-art"></div><div class="wrap"><div class="room-head"></div></div></section>`);
   root.append(band);
   const main = html(`<main class="wrap room"><div class="room-main"></div></main>`);
   const feed = makeFeed({ withToggle: false });
@@ -265,7 +312,7 @@ export function renderRoom(root, { go }) {
       const cmd = p.deck && p.deck.commanders[0];
       const art = cmd ? cmd.art || cmd.img : '';
       const mine = p.id === you;
-      seatsHtml.push(`<div class="seat" style="--seat:var(--${c});--art:${cssUrl(art)}" ${cmd && cmd.artist ? `title="Art by ${esc(cmd.artist)}"` : ''}>
+      seatsHtml.push(`<div class="seat ${p.ready ? 'is-ready' : ''}" style="--seat:var(--${c});--art:${cssUrl(art)}" ${cmd && cmd.artist ? `title="Art by ${esc(cmd.artist)}"` : ''}>
         <span class="bar-top"></span>
         ${art ? '<div class="seat-art"></div>' : `<div class="noart">${mine ? 'Your commander goes here' : 'No deck yet'}</div>`}
         ${p.ready ? '<span class="pill open ready">Ready</span>' : ''}
@@ -285,6 +332,14 @@ export function renderRoom(root, { go }) {
       } catch {}
       const deck = (store.lastDeck && store.deck(store.lastDeck)) || store.decks()[0];
       if (me && me.role === 'player' && !me.deck && deck) net.call('room:deck', deck);
+    }
+    // the top of the room wears your commander's art (or the host's, if you're watching)
+    const lead = [you, room.hostId].map((id) => players.find((m) => m.id === id)).find((m) => m && m.deck && m.deck.commanders[0]) || players.find((m) => m.deck && m.deck.commanders[0]);
+    const leadArt = lead ? artOf(lead.deck.commanders[0]) : '';
+    const stage = band.querySelector('.stage-art');
+    if (stage.dataset.art !== leadArt) {
+      stage.dataset.art = leadArt;
+      stage.innerHTML = leadArt ? `<div class="layer on" style="--art:${cssUrl(leadArt)}"><div class="wash"></div><div class="paint"></div></div>` : '';
     }
     const allHaveDecks = players.length > 0 && players.every((p) => p.deck);
     box.innerHTML = `

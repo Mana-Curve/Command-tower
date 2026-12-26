@@ -5,6 +5,7 @@ import { $, $$, esc, html, faceHtml, cardIndex, shortName, artOf, toast, toastEr
 import { net, nameOf, seatOf, member } from './net.js';
 import { store } from './store.js';
 import { makeFeed } from './feed.js';
+import { moment, floatLife, embers, manaColors } from './fx.js';
 import { showPreview, hidePreview, checkPreview } from './preview.js';
 
 const PHASES = [
@@ -178,7 +179,7 @@ export function renderTable(root, { go }) {
       if (fresh) {
         if (place && booted) e.classList.add('fresh');
         requestAnimationFrame(() => requestAnimationFrame(() => e.classList.remove('nomove')));
-        if (place && booted) setTimeout(() => e.classList.remove('fresh'), 400);
+        if (place && booted) setTimeout(() => e.classList.remove('fresh'), 560);
       }
       prev = e;
     });
@@ -263,9 +264,29 @@ export function renderTable(root, { go }) {
       renderMine();
       renderBottom();
     }
+    watchCommanders();
     renderVictory();
     if (liveArrows.size) requestAnimationFrame(layoutArrows);
     checkPreview();
+  }
+
+  // ---------- big moments ----------
+  // When a commander leaves the command zone for a battlefield, everyone at the table sees it arrive.
+  const inCommand = new Map(); // card id -> true while it waits in a command zone
+  const showMoments = () => store.settings().moments !== false;
+  function watchCommanders() {
+    const landed = [];
+    for (const [pid, p] of Object.entries(g.players)) {
+      for (const c of p.zones.battlefield) if (c.cmdr && inCommand.has(c.id)) landed.push([pid, c]);
+    }
+    inCommand.clear();
+    for (const p of Object.values(g.players)) for (const c of p.zones.command) if (c.cmdr) inCommand.set(c.id, true);
+    if (!booted || !showMoments()) return;
+    for (const [pid, c] of landed) {
+      const card = cardIndex.get(c.ref);
+      if (!card || c.faceDown) continue;
+      moment({ big: true, art: artOf(card), kicker: pid === me ? 'You cast' : `${nameOf(pid)} casts`, title: shortName(card.name), color: seatVar(pid), colors: manaColors(card.identity), ms: 2600 });
+    }
   }
 
   // ---------- game over ----------
@@ -307,6 +328,12 @@ export function renderTable(root, { go }) {
       }
     };
     el.append(victoryEl);
+    const winner = member(g.winner);
+    const lead = winner && winner.deck && winner.deck.commanders[0];
+    const sky = document.createElement('canvas');
+    victoryEl.prepend(sky);
+    embers(sky, { colors: [...manaColors(lead && lead.identity), '#ffe9b0'], drift: 70 });
+    embers(victoryEl.insertBefore(document.createElement('canvas'), sky), { colors: ['#e2b857', '#ffe9b0'], burst: 160 });
   }
 
   function seatVar(pid) {
@@ -335,6 +362,7 @@ export function renderTable(root, { go }) {
     n.classList.remove('up', 'down');
     void n.offsetWidth;
     n.classList.add(life < prev ? 'down' : 'up');
+    floatLife(pid, n, life - prev);
   }
 
   function renderBar() {
@@ -346,9 +374,7 @@ export function renderTable(root, { go }) {
     const skip = !mine && away && isPlayer() ? '<button class="btn small" data-t="pass" title="They left the table. Anyone can end their turn.">Skip their turn</button>' : '';
     patch($('.turn', el), `<span class="who ${mine ? 'is-me' : ''}">${avatar(active)}${mine ? 'Your turn' : esc(nameOf(active)) + '’s turn'}${away ? '<span class="rnd">away</span>' : `<span class="rnd">Round ${g.round}</span>`}</span>${phaseHtml}${mine ? '<button class="btn small warm" data-t="pass">End turn</button>' : skip}`);
     if (lastActive && lastActive !== active && active === me && !g.winner) {
-      const f = html('<div class="turn-flash">Your turn</div>');
-      document.body.append(f);
-      setTimeout(() => f.remove(), 1700);
+      if (showMoments()) moment({ art: artFor(me), kicker: `Round ${g.round}`, title: 'Your turn', color: seatVar(me), ms: 1700 });
       chime();
     }
     lastActive = active;
@@ -1099,6 +1125,7 @@ export function renderTable(root, { go }) {
       ${isPlayer() ? `<label class="check"><input type="checkbox" data-p="autoUntap" ${prefs.autoUntap ? 'checked' : ''}> Untap my permanents when my turn starts</label>
       <label class="check"><input type="checkbox" data-p="autoDraw" ${prefs.autoDraw ? 'checked' : ''}> Draw a card when my turn starts</label>` : ''}
       <label class="check"><input type="checkbox" data-sound ${s.sound === false ? '' : 'checked'}> Play a chime when it’s my turn</label>
+      <label class="check"><input type="checkbox" data-moments ${s.moments === false ? '' : 'checked'}> Show big moments when a commander is cast or my turn starts</label>
       <label class="field" style="max-width:260px"><span>Playmats</span><select class="input" data-mat>${[['art', 'Commander art'], ['felt', 'Green felt'], ['plain', 'Plain dark']].map(([v, l]) => `<option value="${v}" ${(s.mat || 'art') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="field" style="max-width:220px"><span>Card preview size</span><select class="input" data-s="previewSize">${[[240, 'Small'], [300, 'Medium'], [380, 'Large'], [460, 'Huge']].map(([v, l]) => `<option value="${v}" ${s.previewSize == v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <h3 style="margin-top:8px">Mouse and keyboard</h3>
@@ -1120,6 +1147,7 @@ export function renderTable(root, { go }) {
     modal({ title: 'Settings and shortcuts', body, size: 'wide' });
     body.querySelectorAll('[data-p]').forEach((i) => (i.onchange = () => act({ type: 'prefs', [i.dataset.p]: i.checked })));
     body.querySelectorAll('[data-s]').forEach((i) => (i.onchange = () => store.setSetting(i.dataset.s, +i.value || i.value)));
+    body.querySelector('[data-moments]').onchange = (e) => store.setSetting('moments', e.target.checked);
     body.querySelector('[data-sound]').onchange = (e) => {
       store.setSetting('sound', e.target.checked);
       if (e.target.checked) {
