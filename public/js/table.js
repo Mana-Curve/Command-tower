@@ -1,7 +1,7 @@
 // The game table: battlefields, hand, zones, life and commander damage, drag and drop,
 // context menus, library tools, tokens, mulligans, turns, and keyboard shortcuts.
 
-import { $, $$, esc, html, faceHtml, cardIndex, shortName, artOf, toast, toastErr, modal, menu, closeMenu, askNumber, askText, confirmBox, topModal, api, debounce, plural, TOWER_SVG, copyText } from './util.js';
+import { $, $$, esc, html, faceHtml, cardIndex, shortName, artOf, toast, toastErr, modal, menu, closeMenu, askNumber, askText, confirmBox, topModal, api, debounce, plural, TOWER_SVG, copyText, ico } from './util.js';
 import { net, nameOf, seatOf, member } from './net.js';
 import { store } from './store.js';
 import { makeFeed } from './feed.js';
@@ -49,7 +49,7 @@ export function renderTable(root, { go }) {
       <div class="tools">
         <button class="btn small" data-t="tokens" title="Create tokens or bring in a card">Tokens</button>
         <button class="btn small" data-t="dice" title="Dice, coins, random player">Dice</button>
-        <button class="btn small icon" data-t="more" title="More" aria-label="More">⋯</button>
+        <button class="btn small icon" data-t="more" title="More" aria-label="More">${ico('ellipsis')}</button>
         <button class="btn small side-toggle" data-t="side">Chat</button>
       </div>
     </div>
@@ -289,7 +289,7 @@ export function renderTable(root, { go }) {
       <div class="vic-art"></div>
       <div class="vic-body">
         <div class="vic-crown" aria-hidden="true"></div>
-        <h2 class="goldtext">${won ? 'You win' : esc(nameOf(g.winner)) + ' wins'}</h2>
+        <h2>${won ? 'You win' : esc(nameOf(g.winner)) + ' wins'}</h2>
         <p>${plural(g.round, 'round')} · ${mins} ${mins === 1 ? 'minute' : 'minutes'}</p>
         <div class="vic-acts">${isHost ? '<button class="btn warm big" data-v="rematch">Rematch</button><button class="btn big" data-v="end">Back to the table</button>' : `<span class="muted">${esc(nameOf(st.room.hostId))} can start a rematch.</span>`}<button class="btn ghost" data-v="close">Look at the board</button></div>
       </div></div></div>`);
@@ -346,7 +346,7 @@ export function renderTable(root, { go }) {
     const skip = !mine && away && isPlayer() ? '<button class="btn small" data-t="pass" title="They left the table. Anyone can end their turn.">Skip their turn</button>' : '';
     patch($('.turn', el), `<span class="who ${mine ? 'is-me' : ''}">${avatar(active)}${mine ? 'Your turn' : esc(nameOf(active)) + '’s turn'}${away ? '<span class="rnd">away</span>' : `<span class="rnd">Round ${g.round}</span>`}</span>${phaseHtml}${mine ? '<button class="btn small warm" data-t="pass">End turn</button>' : skip}`);
     if (lastActive && lastActive !== active && active === me && !g.winner) {
-      const f = html('<div class="turn-flash goldtext">Your turn</div>');
+      const f = html('<div class="turn-flash">Your turn</div>');
       document.body.append(f);
       setTimeout(() => f.remove(), 1700);
       chime();
@@ -450,7 +450,7 @@ export function renderTable(root, { go }) {
 
   function counterStats(p) {
     let s = '';
-    if (p.poison) s += `<span class="stat" title="Poison counters">☠ <b>${p.poison}</b></span>`;
+    if (p.poison) s += `<span class="stat" title="Poison counters">${ico('skull')} <b>${p.poison}</b></span>`;
     for (const [k, n] of Object.entries(p.counters || {})) s += `<span class="stat">${esc(k)} <b>${n}</b></span>`;
     return s;
   }
@@ -526,7 +526,7 @@ export function renderTable(root, { go }) {
       o.classList.toggle('active', g.active === pid);
       o.classList.toggle('out', !!p.conceded);
       const life = lifeOf(pid);
-      patch(o.querySelector('.ph'), `${avatar(pid)}<span class="nm"><span class="pn">${esc(m.name || 'Player')}</span>${pid === st.room.hostId ? '<span class="crown" title="Host">♛</span>' : ''}${m.connected === false ? '<span class="off">away</span>' : ''}${p.conceded ? '<span class="off">conceded</span>' : ''}</span><span class="life ${life <= 10 ? 'low' : ''}" title="Life">${life}</span>${statusMarks(pid)}${counterStats(p)}${cmdDmgChips(pid)}<span style="flex:1"></span><button class="btn small ghost icon" data-expand="${esc(pid)}" title="Look at this battlefield up close" aria-label="Expand">⤢</button>`);
+      patch(o.querySelector('.ph'), `${avatar(pid)}<span class="nm"><span class="pn">${esc(m.name || 'Player')}</span>${pid === st.room.hostId ? `<span class="crown" title="Host">${ico('crown')}</span>` : ''}${m.connected === false ? '<span class="off">away</span>' : ''}${p.conceded ? '<span class="off">conceded</span>' : ''}</span><span class="life ${life <= 10 ? 'low' : ''}" title="Life">${life}</span>${statusMarks(pid)}${counterStats(p)}${cmdDmgChips(pid)}<span style="flex:1"></span><button class="btn small ghost icon" data-expand="${esc(pid)}" title="Look at this battlefield up close" aria-label="Expand">${ico('maximize-2')}</button>`);
       flashLife(o.querySelector('.ph'), pid, life);
       const z = p.zones;
       const backs = Math.min(z.hand.length, 10);
@@ -593,7 +593,7 @@ export function renderTable(root, { go }) {
     const life = lifeOf(me);
     patch(mePanel, `<div class="nm">${avatar(me)}${esc(nameOf(me))}${statusMarks(me)}</div>
       <div class="lifebox"><button class="btn" data-life="-1" title="Lose 1 life (Shift: 5)" aria-label="Lose life">−</button><span class="life ${life <= 10 ? 'low' : ''}" data-t="setlife" title="Click to set your life">${life}</span><button class="btn" data-life="1" title="Gain 1 life (Shift: 5)" aria-label="Gain life">+</button></div>
-      <div class="mini"><button class="btn" data-t="poison" title="Poison counters">☠ ${p.poison}</button><button class="btn" data-t="cmddmg" title="Commander damage you’ve taken">Cmdr dmg${Object.values(p.cmdDmg || {}).length ? ' ' + Math.max(...Object.values(p.cmdDmg)) : ''}</button><button class="btn" data-t="pcounters" title="Energy, experience, monarch…">More</button></div>
+      <div class="mini"><button class="btn" data-t="poison" title="Poison counters">${ico('skull')} ${p.poison}</button><button class="btn" data-t="cmddmg" title="Commander damage you’ve taken">Cmdr dmg${Object.values(p.cmdDmg || {}).length ? ' ' + Math.max(...Object.values(p.cmdDmg)) : ''}</button><button class="btn" data-t="pcounters" title="Energy, experience, monarch…">More</button></div>
       ${counterStats({ counters: p.counters }) ? `<div class="mini">${counterStats({ counters: p.counters })}</div>` : ''}`);
     flashLife(mePanel, me, P(me).life);
     $('.hand-label', el).textContent = `Hand · ${z.hand.length}`;
@@ -928,7 +928,7 @@ export function renderTable(root, { go }) {
       : '<div><button class="btn" data-f="bottom">Put the rest on the bottom</button> <button class="btn primary" data-f="top">Put the rest back on top</button></div>');
     const m = modal({ title: search ? 'Search your library' : `Top ${plural(cards.length, 'card')} of your library`, body, foot, size: search || cards.length > 6 ? 'full' : 'wide', dismissable: false });
     peekModal = m;
-    // closing with ✕ counts as "put the rest back on top" for a look, and "close without shuffling" for a search
+    // closing with the close button counts as "put the rest back on top" for a look, and "close without shuffling" for a search
     const close = m.close;
     m.close = () => {
       peekModal = null;
@@ -942,7 +942,7 @@ export function renderTable(root, { go }) {
         return card && (card.name.toLowerCase().includes(q) || (card.type || '').toLowerCase().includes(q));
       });
       grid.innerHTML = rows.length
-        ? rows.map(({ c, i }) => `<div class="zc" data-id="${esc(c.id)}">${search ? '' : `<div class="pos"><button data-a="left" ${i === 0 ? 'disabled' : ''} aria-label="Move up">◀</button><span>${i === 0 ? 'Top' : '#' + (i + 1)}</span><button data-a="right" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Move down">▶</button></div>`}<div class="card" data-ref="${esc(c.ref)}">${faceHtml(cardOf(c.ref))}</div><div class="acts"><button data-a="hand">Hand</button><button data-a="battlefield">Play</button>${search ? '' : '<button data-a="bottom" title="Bottom of library">Bottom</button>'}<button data-a="menu" aria-label="More">⋯</button></div></div>`).join('')
+        ? rows.map(({ c, i }) => `<div class="zc" data-id="${esc(c.id)}">${search ? '' : `<div class="pos"><button data-a="left" ${i === 0 ? 'disabled' : ''} aria-label="Move up">${ico('chevron-left')}</button><span>${i === 0 ? 'Top' : '#' + (i + 1)}</span><button data-a="right" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Move down">${ico('chevron-right')}</button></div>`}<div class="card" data-ref="${esc(c.ref)}">${faceHtml(cardOf(c.ref))}</div><div class="acts"><button data-a="hand">Hand</button><button data-a="battlefield">Play</button>${search ? '' : '<button data-a="bottom" title="Bottom of library">Bottom</button>'}<button data-a="menu" aria-label="More">${ico('ellipsis')}</button></div></div>`).join('')
         : `<div class="empty">${list.length ? 'No cards match.' : 'No cards left to look at.'}</div>`;
     };
     draw();
@@ -1144,7 +1144,7 @@ export function renderTable(root, { go }) {
       syncList(wrap.querySelector('.board'), P(pid).zones.battlefield, { zone: 'battlefield', pid }, { place: placeOnBoard });
       fit(wrap);
       let hint = body.querySelector('.bfhint');
-      if (!P(pid).zones.battlefield.length && !hint) body.append(html('<div class="bfhint" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--ink3);font-family:var(--serif);font-size:20px">Nothing on the battlefield yet</div>'));
+      if (!P(pid).zones.battlefield.length && !hint) body.append(html('<div class="bfhint" style="position:absolute;inset:0;display:grid;place-items:center;color:var(--ink3);font-family:var(--sans);font-size:20px">Nothing on the battlefield yet</div>'));
       if (P(pid).zones.battlefield.length && hint) hint.remove();
     };
     const bro = new ResizeObserver(() => fit(wrap));

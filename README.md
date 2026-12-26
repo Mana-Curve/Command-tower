@@ -110,4 +110,4 @@ The name "Command Tower" appears in `public/index.html` (the page title), `publi
 
 ## Credits
 
-Card data and images come from [Scryfall](https://scryfall.com). The Inter and Cinzel fonts are included under the SIL Open Font License (see `public/fonts`). Precon decklists come from [MTGJSON](https://mtgjson.com). Command Tower is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. It is not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
+Card data and images come from [Scryfall](https://scryfall.com). The Inter and Newsreader fonts are included under the SIL Open Font License (see `public/fonts`). Precon decklists come from [MTGJSON](https://mtgjson.com). Command Tower is unofficial Fan Content permitted under the Wizards of the Coast Fan Content Policy. It is not approved or endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.

@@ -12,7 +12,20 @@ export function html(str) {
   return t.content.firstElementChild;
 }
 
-export const TOWER_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="twr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c9b8ff"/></linearGradient></defs><path d="M22 56V27l-4-6h28l-4 6v29z" fill="url(#twr)"/><path d="M26.5 56V42a5.5 5.5 0 0 1 11 0v14z" fill="#0b0914"/><circle cx="17" cy="12" r="3.4" fill="#f4e7b6"/><circle cx="24.5" cy="8.6" r="3.4" fill="#4ea3ff"/><circle cx="32" cy="7.5" r="3.4" fill="#b58ce6"/><circle cx="39.5" cy="8.6" r="3.4" fill="#ff6a55"/><circle cx="47" cy="12" r="3.4" fill="#3fcf86"/></svg>`;
+export const TOWER_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M22 56V27l-4-6h28l-4 6v29z" fill="#f2f1ee"/><path d="M26.5 56V42a5.5 5.5 0 0 1 11 0v14z" fill="#111112"/><circle cx="17" cy="12" r="3.4" fill="#e9dfb8"/><circle cx="24.5" cy="8.6" r="3.4" fill="#5c9fd8"/><circle cx="32" cy="7.5" r="3.4" fill="#a593b8"/><circle cx="39.5" cy="8.6" r="3.4" fill="#dd6f5b"/><circle cx="47" cy="12" r="3.4" fill="#57b07a"/></svg>`;
+
+// one icon set (lucide.dev, ISC license): one size, one stroke, colored by the text around it
+const ICONS = {
+  'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  'ellipsis': '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  'crown': '<path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/>',
+  'skull': '<path d="m12.5 17-.5-1-.5 1z"/><path d="M15 22a1 1 0 0 0 1-1v-1a2 2 0 0 0 1.56-3.25 8 8 0 1 0-11.12 0A2 2 0 0 0 8 20v1a1 1 0 0 0 1 1z"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="12" r="1"/>',
+  'plus': '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  'maximize-2': '<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>',
+  'chevron-left': '<path d="m15 18-6-6 6-6"/>',
+  'chevron-right': '<path d="m9 18 6-6-6-6"/>',
+};
+export const ico = (name) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
 // ---------- card index: every card we've seen, by Scryfall id ----------
 export const cardIndex = new Map();
@@ -83,7 +96,7 @@ export const toastErr = (msg) => toast(msg, { kind: 'err' });
 // ---------- modals ----------
 const openModals = [];
 export function modal({ title = '', body = '', foot = null, size = '', onClose = null, dismissable = true } = {}) {
-  const scrim = html(`<div class="scrim"><div class="modal ${size}" role="dialog" aria-modal="true"><div class="modal-head"><h3></h3><button class="btn ghost icon" aria-label="Close">✕</button></div><div class="modal-body"></div></div></div>`);
+  const scrim = html(`<div class="scrim"><div class="modal ${size}" role="dialog" aria-modal="true"><div class="modal-head"><h3></h3><button class="btn ghost icon" aria-label="Close">${ico('x')}</button></div><div class="modal-body"></div></div></div>`);
   const box = scrim.firstElementChild;
   box.querySelector('h3').textContent = title;
   const bodyEl = box.querySelector('.modal-body');

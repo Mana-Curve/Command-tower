@@ -66,7 +66,7 @@ app.get('/api/showcase', limited, wrap(async () => {
     const { found } = await cards.collection(SHOWCASE.map((name) => ({ name })));
     showcase = found
       .map((f) => f.card)
-      .map((c) => ({ id: c.id, name: c.name, art: c.art || (c.faces && c.faces[0].art), artist: c.artist || '', identity: c.identity || [] }))
+      .map((c) => ({ id: c.id, name: c.name, img: c.img || (c.faces && c.faces[0].img), art: c.art || (c.faces && c.faces[0].art), artist: c.artist || '', identity: c.identity || [] }))
       .filter((c) => c.art);
     showcaseAt = Date.now();
   }

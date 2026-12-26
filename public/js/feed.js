@@ -34,7 +34,7 @@ export function entryHtml(e) {
 }
 
 export function makeFeed({ withToggle = true } = {}) {
-  const el = html(`<aside class="feed"><div class="feed-head"><strong>Chat</strong>${withToggle ? '<label class="switch"><input type="checkbox"> Game log</label>' : ''}</div><div class="feed-list" aria-live="polite"></div><form class="feed-form"><input class="input" maxlength="500" placeholder="Say something…" aria-label="Chat message" enterkeyhint="send"><button class="btn primary" type="submit">Send</button></form></aside>`);
+  const el = html(`<aside class="feed"><div class="feed-head"><strong>Chat</strong>${withToggle ? '<label class="switch"><input type="checkbox"> Game log</label>' : ''}</div><div class="feed-list" aria-live="polite"></div><form class="feed-form"><input class="input" maxlength="500" placeholder="Message" aria-label="Chat message" enterkeyhint="send"><button class="btn" type="submit">Send</button></form></aside>`);
   const list = el.querySelector('.feed-list');
   const toggle = el.querySelector('input[type=checkbox]');
   if (toggle) {

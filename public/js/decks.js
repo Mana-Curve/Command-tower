@@ -1,6 +1,6 @@
 // Decks: your saved decks, importing (paste or link), the precon browser, and the deck viewer.
 
-import { $, $$, esc, html, api, modal, toast, toastErr, artOf, shortName, faceHtml, indexDeck, plural, copyText, confirmBox, askText, debounce } from './util.js';
+import { $, $$, esc, html, api, modal, toast, toastErr, artOf, shortName, faceHtml, indexDeck, plural, copyText, confirmBox, askText, debounce, ico } from './util.js';
 import { store, deckCount, deckIdentity } from './store.js';
 import { manaCurve, manaCurveText, manaCurveCount } from './manacurve.js';
 
@@ -199,7 +199,7 @@ export function openImport({ tab = 'paste', onSaved, text = '', replace = null }
     btn.innerHTML = on ? '<span class="spinner"></span> Finding cards…' : label;
   }
   function pastePane(pane) {
-    pane.innerHTML = `<form class="form"><label class="field"><span>Decklist — one card per line. Exports from Moxfield, Archidekt, MTGO, Arena and EDHREC all work.</span><textarea class="input" spellcheck="false" placeholder="Commander&#10;1 Atraxa, Praetors' Voice&#10;&#10;Deck&#10;1 Sol Ring&#10;1 Command Tower&#10;…" autofocus></textarea></label><div class="row"><button class="btn primary" type="submit">Find cards</button><span class="muted" style="font-size:14px">Card data and images come from Scryfall.</span></div></form>`;
+    pane.innerHTML = `<form class="form"><label class="field"><span>Decklist, one card per line. Exports from Moxfield, Archidekt, MTGO, Arena and EDHREC all work.</span><textarea class="input" spellcheck="false" placeholder="Commander&#10;1 Atraxa, Praetors' Voice&#10;&#10;Deck&#10;1 Sol Ring&#10;1 Command Tower&#10;…" autofocus></textarea></label><div class="row"><button class="btn primary" type="submit">Find cards</button><span class="muted" style="font-size:14px">Card data and images come from Scryfall.</span></div></form>`;
     const form = pane.firstElementChild;
     if (text) form.querySelector('textarea').value = text;
     form.onsubmit = async (e) => {
@@ -450,13 +450,13 @@ export function renderDecks(root, { header }) {
   root.innerHTML = '';
   root.classList.add('site');
   root.append(header('decks'));
-  const main = html(`<main class="wrap" style="flex:1;padding-bottom:48px"><div class="row" style="justify-content:space-between;padding:40px 0 6px"><h1>Your decks</h1><div class="row"><button class="btn" data-a="precon">Browse precons</button><button class="btn" data-a="manacurve">From Mana Curve</button><button class="btn primary" data-a="import">Add a deck</button></div></div><p class="muted" style="margin:0 0 26px">Decks are saved in this browser. Bring one to any table.</p><div class="grid"></div></main>`);
+  const main = html(`<main class="wrap" style="padding-bottom:48px"><div class="row" style="justify-content:space-between;padding:40px 0 8px"><h1>Your decks</h1><div class="row"><button class="btn" data-a="precon">Browse precons</button><button class="btn" data-a="manacurve">From Mana Curve</button><button class="btn primary" data-a="import">Add a deck</button></div></div><p class="muted" style="margin:0 0 24px">Decks are saved in this browser. Bring one to any table.</p><div class="grid"></div></main>`);
   root.append(main);
   root.append(html(FOOT_NOTE));
   const grid = main.querySelector('.grid');
   const draw = () => {
     const decks = store.decks();
-    grid.innerHTML = `<div class="decks-strip">${decks.map((d) => deckTile(d)).join('')}<button class="deck add" data-add><span class="plus">+</span>Add a deck<span class="faint" style="font-weight:500;font-size:12px">Paste a list, a link, or a precon</span></button></div>`;
+    grid.innerHTML = `<div class="decks-strip">${decks.map((d) => deckTile(d)).join('')}<button class="deck add" data-add>${ico('plus')}Add a deck<span class="faint">Paste a list, a link, or a precon</span></button></div>`;
   };
   draw();
   grid.onclick = (e) => {
